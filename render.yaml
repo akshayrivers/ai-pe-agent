@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: ai-pe-agent
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: LLM_MODE
+        value: mock
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODEL
+        value: llama-3.3-70b-versatile
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_FALLBACK_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai/
+      - key: LLM_FALLBACK_MODEL
+        value: gemini-2.0-flash
+      - key: LLM_FALLBACK_API_KEY
+        sync: false
+      - key: FOLLOWUP_INTERVAL_SECONDS
+        value: "300"
+      - key: FOLLOWUP_STALE_SECONDS
+        value: "86400"
