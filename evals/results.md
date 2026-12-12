@@ -31,3 +31,10 @@ Averages: turns 1.83, redundant-question rate 0.000, projected cost $0.017696, l
 Averages: turns 1.83, redundant-question rate 0.000, projected cost $0.019606, latency 177.3 ms.
 
 The evening-calling case is classified as a feature when no correction is loaded, because the scripted policy follows the word add. With the correction loaded, retrieval returns it as a few-shot and the classification becomes config_ops. Scenario 3 does not depend on that correction: the running config and the TRAI rule override the fix-this wording.
+
+## Live
+
+`python -m evals.run --live` is implemented. It was not completed. Groq's daily token cap for `openai/gpt-oss-20b` on this key is 200,000 tokens and the manual sessions had used about 198,600. The runner will append this section with accuracy, turns, redundant-question rate, tokens, latency, and projected cost when the quota allows a full pass.
+
+A manual live session on `openai/gpt-oss-20b` did classify the collection-dashboard complaint as a bug, ask for the expected total, and reproduce 2800.00 against an independent 1650.00. The first code patch failed the spec test. See `docs/known-limitations.md`.
+

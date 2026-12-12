@@ -16,7 +16,22 @@ RESULTS = Path(__file__).resolve().parent / "results.md"
 
 
 def main() -> None:
-    seed_cases = sorted(path for path in (CASES).glob("*.yaml"))
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--live", action="store_true", help="Run seed cases against LLM_MODE=live and append evals/results.md")
+    args = parser.parse_args()
+    seed_cases = sorted(path for path in CASES.glob("*.yaml"))
+    if args.live:
+        os.environ["LLM_MODE"] = "live"
+        rows = []
+        for path in seed_cases:
+            case = yaml.safe_load(path.read_text())
+            rows.append(_execute(case, apply_correction=False))
+        _append_live(rows)
+        print(f"live cases {len(rows)} accuracy {_accuracy(rows):.3f}")
+        return
+    os.environ["LLM_MODE"] = "mock"
     auto_cases = sorted((CASES / "auto").glob("*.yaml"))
     before = _phase("before", seed_cases + auto_cases, load_corrections=False)
     after = _phase("after", seed_cases + auto_cases, load_corrections=True)
@@ -218,6 +233,53 @@ def _write(before: list[dict], after: list[dict]) -> None:
         ]
     )
     RESULTS.write_text(text)
+
+
+def _append_live(rows: list[dict]) -> None:
+    def avg(key):
+        return sum(row[key] for row in rows) / len(rows) if rows else 0
+
+    questions = sum(row["questions"] for row in rows)
+    redundant = sum(row["redundant"] for row in rows)
+    rate = redundant / questions if questions else 0
+    header = [
+        "## Live",
+        "",
+        "Provider: Groq `llama-3.3-70b-versatile` via `LLM_MODE=live`. "
+        "The scripted mock is not used. Scripted user replies from the YAML cases are posted as the user. "
+        "Cost uses the API token counts and the same projected llama-3.3-70b rates.",
+        "",
+        f"Cases: {len(rows)}. Accuracy: {_accuracy(rows):.3f}.",
+        "",
+    ]
+    # Reuse the mock table builder by calling _write's shape inline.
+    lines = [
+        "| id | predicted | true | pass | questions | redundant | tool steps | tokens in | tokens out | projected cost usd | latency ms |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for row in rows:
+        lines.append(
+            "| {id} | {predicted} | {true} | {pass} | {questions} | {redundant} | {tool_steps} | {tokens_in} | {tokens_out} | {cost:.6f} | {latency_ms} |".format(
+                **row
+            )
+        )
+    section = "\n".join(
+        header
+        + lines
+        + [
+            "",
+            (
+                f"Averages: turns {avg('turns'):.2f}, redundant-question rate {rate:.3f}, "
+                f"projected cost ${avg('cost'):.6f}, latency {avg('latency_ms'):.1f} ms."
+            ),
+            "",
+        ]
+    )
+    existing = RESULTS.read_text() if RESULTS.exists() else "# Eval results\n"
+    marker = "\n## Live\n"
+    if marker in existing:
+        existing = existing.split(marker)[0].rstrip() + "\n"
+    RESULTS.write_text(existing.rstrip() + "\n\n" + section)
 
 
 def _accuracy(rows: list[dict]) -> float:
