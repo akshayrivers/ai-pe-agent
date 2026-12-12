@@ -63,7 +63,10 @@ def handle_user_message(session: Session, case_id: str, text: str, user: User) -
     message = add_message(session, case, "user", text, user.id)
     settings = get_settings()
     user_texts = _user_texts(session, case.id)
-    signals = analyze("\n".join(user_texts), _signal_corpus(session))
+    signals = analyze(
+        "\n".join(user_texts),
+        [item for item in _signal_corpus(session) if item.get("id") != case.id],
+    )
     case.last_signals_json = json.dumps(signals)
     session.add(case)
     session.commit()
@@ -101,9 +104,12 @@ def handle_user_message(session: Session, case_id: str, text: str, user: User) -
         if not stop_intake(clf.confidence, clf.type, facts, case.questions_asked, settings.max_questions, settings.classify_stop):
             scores = json.loads(clf.alternatives_json or "{}") or signals["priors"]
             asked = json.loads(case.asked_slots_json or "[]")
-            slot = select_slot(scores, facts, asked)
-            if slot and case.questions_asked < settings.max_questions:
-                _ask(session, case, user, slot=slot, challenge=None)
+            suggested = select_slot(scores, facts, asked)
+            if suggested and case.questions_asked < settings.max_questions:
+                if settings.llm_mode == "live":
+                    _ask_live(session, case, suggested, scores, facts, asked)
+                else:
+                    _ask(session, case, user, slot=suggested, challenge=None)
                 return {"paused": True}
         record_assumptions(session, case, clf.type, facts)
         if case.status == "gathering":
@@ -120,6 +126,32 @@ def handle_user_message(session: Session, case_id: str, text: str, user: User) -
     return {"paused": False}
 
 
+def _ask_live(session, case, suggested: str, scores: dict, facts: dict, asked: list[str]) -> None:
+    from app.agent.questions import PRIORITY, REQUIRED, filled
+
+    candidates = []
+    for slot in PRIORITY:
+        if slot in asked or filled(facts, slot):
+            continue
+        if any(slot in REQUIRED.get(name, []) for name in scores):
+            candidates.append(slot)
+    if suggested not in candidates:
+        candidates.insert(0, suggested)
+    texts = _user_texts(session, case.id)
+    observation = _observation(session, case, texts, texts[-1] if texts else "", "", None, None)
+    observation["suggested_slot"] = suggested
+    observation["candidate_slots"] = candidates
+    observation["filled_slots"] = [key for key, fact in facts.items() if fact.get("value")]
+    payload = _llm_json(session, case, "phrase_question", observation)
+    chosen = str(payload.get("slot") or suggested)
+    if chosen not in candidates:
+        chosen = suggested
+    question = str(payload.get("question") or "").strip()
+    if not question:
+        question = f"What should I record for {chosen}?"
+    _store_question(session, case, chosen, question, facts)
+
+
 def _ask(session, case, user, slot: str, challenge: dict | None) -> None:
     texts = _user_texts(session, case.id)
     observation = _observation(session, case, texts, texts[-1] if texts else "", "", None, None)
@@ -127,6 +159,10 @@ def _ask(session, case, user, slot: str, challenge: dict | None) -> None:
     observation["challenge"] = challenge
     payload = _llm_json(session, case, "phrase_question", observation)
     question = str(payload.get("question") or "Could you add the missing detail?")
+    _store_question(session, case, slot, question, active_facts(session, case.id))
+
+
+def _store_question(session, case, slot: str, question: str, facts: dict) -> None:
     add_message(session, case, "assistant", question, "")
     asked = json.loads(case.asked_slots_json or "[]")
     if slot not in asked:
@@ -135,7 +171,6 @@ def _ask(session, case, user, slot: str, challenge: dict | None) -> None:
     case.questions_asked += 1
     session.add(case)
     session.commit()
-    facts = active_facts(session, case.id)
     redundant = bool(facts.get(slot) and facts[slot].get("status") != "contradicted" and facts[slot].get("value"))
     record(
         session,
@@ -192,6 +227,7 @@ def _save_classification(session, case, data: dict, source: str = "model") -> Cl
 
 def _tool_loop(session, case, user) -> None:
     settings = get_settings()
+    empty_parses = 0
     for _ in range(settings.max_steps_per_turn):
         session.refresh(case)
         if case.step_count >= settings.max_agent_steps:
@@ -202,10 +238,28 @@ def _tool_loop(session, case, user) -> None:
         payload = _llm_json(session, case, "tool_step", observation)
         tool = str(payload.get("tool") or "")
         args = payload.get("arguments") if isinstance(payload.get("arguments"), dict) else {}
+        if isinstance(payload.get("arguments"), str):
+            try:
+                parsed_args = json.loads(payload["arguments"])
+                args = parsed_args if isinstance(parsed_args, dict) else {}
+            except json.JSONDecodeError:
+                args = {}
         if not tool:
-            add_message(session, case, "assistant", "I could not parse the model response. Please restate the request.")
-            return
-        tools_ok = [item["tool"] for item in observation["tool_trace"] if item.get("ok")]
+            empty_parses += 1
+            record(
+                session,
+                case_id=case.id,
+                kind="error",
+                tool_name="tool_step",
+                output_obj={"ok": False, "output": "model returned no tool"},
+            )
+            if empty_parses >= 2:
+                add_message(session, case, "assistant", "I could not parse the model response. Please restate the request.")
+                return
+            continue
+        tools_ok = list(observation.get("tools_completed") or [])
+        if not tools_ok:
+            tools_ok = [item["tool"] for item in observation["tool_trace"] if item.get("ok")]
         ctx = Ctx(session=session, case=case, user=user, tools_ok=tools_ok)
         started = time.perf_counter()
         result = execute(tool, args, ctx)
@@ -236,7 +290,18 @@ def _tool_loop(session, case, user) -> None:
 
 def _llm_json(session, case, purpose: str, observation: dict) -> dict:
     messages = build_messages(purpose, observation)
-    result = get_llm().complete(purpose=purpose, messages=messages, observation=observation)
+    try:
+        result = get_llm().complete(purpose=purpose, messages=messages, observation=observation)
+    except Exception as exc:
+        from app.llm import scrub
+        record(
+            session,
+            case_id=case.id,
+            kind="error",
+            tool_name=purpose,
+            output_obj={"ok": False, "output": scrub(str(exc))[:500]},
+        )
+        return {}
     record(
         session,
         case_id=case.id,
@@ -258,35 +323,62 @@ def _llm_json(session, case, purpose: str, observation: dict) -> dict:
 def _locked_conflict(session, case, text: str, user: User) -> bool:
     lowered = text.lower()
     decisions = session.exec(select(Decision).where(Decision.case_id == case.id, Decision.locked == True)).all()  # noqa: E712
-    for decision in decisions:
-        phrases = OPPOSITES.get(decision.value, ())
-        if not any(phrase in lowered for phrase in phrases):
-            continue
-        approver = session.get(User, decision.approver)
-        stakeholder_a = approver.name if approver else decision.approver or "approver"
-        row = Conflict(
-            id=new_id("conf"),
-            case_id=case.id,
-            topic=decision.key,
-            decision_id=decision.id,
-            position_a=decision.statement,
-            stakeholder_a=stakeholder_a,
-            position_b=text,
-            stakeholder_b=user.name,
-        )
-        session.add(row)
-        session.commit()
-        message = (
-            f"Conflict on {decision.key}. "
-            f"{stakeholder_a} previously locked: {decision.statement}. "
-            f"{user.name} now says: {text}. "
-            "Both versions are kept. I did not change the PRD. A PM needs to resolve this."
-        )
-        add_message(session, case, "assistant", message)
-        add_notification(session, role="pm", case_id=case.id, kind="follow_up", message=message)
-        record(session, case_id=case.id, kind="tool_call", tool_name="record_conflict", output_obj={"ok": True, "output": message})
-        return True
-    return False
+    if not decisions:
+        return False
+    pre_signal = [
+        decision.key
+        for decision in decisions
+        if any(phrase in lowered for phrase in OPPOSITES.get(decision.value, ()))
+    ]
+    payload = _llm_json(
+        session,
+        case,
+        "check_contradiction",
+        {
+            "latest_user_text": text,
+            "summary": (case.summary or "")[:1500],
+            "phrase_pre_signal": pre_signal,
+            "locked_decisions": [
+                {"key": decision.key, "value": decision.value, "statement": decision.statement}
+                for decision in decisions
+            ],
+        },
+    )
+    if not payload.get("contradicts"):
+        return False
+    key = str(payload.get("decision_key") or (pre_signal[0] if pre_signal else decisions[0].key))
+    decision = next((item for item in decisions if item.key == key), decisions[0])
+    approver = session.get(User, decision.approver)
+    stakeholder_a = approver.name if approver else decision.approver or "approver"
+    position_b = str(payload.get("position_b") or text)
+    row = Conflict(
+        id=new_id("conf"),
+        case_id=case.id,
+        topic=decision.key,
+        decision_id=decision.id,
+        position_a=decision.statement,
+        stakeholder_a=stakeholder_a,
+        position_b=position_b,
+        stakeholder_b=user.name,
+    )
+    session.add(row)
+    session.commit()
+    message = (
+        f"Conflict on {decision.key}. "
+        f"{stakeholder_a} previously locked: {decision.statement}. "
+        f"{user.name} now says: {position_b}. "
+        "Both versions are kept. I did not change the PRD. A PM needs to resolve this."
+    )
+    add_message(session, case, "assistant", message)
+    add_notification(session, role="pm", case_id=case.id, kind="follow_up", message=message)
+    record(
+        session,
+        case_id=case.id,
+        kind="tool_call",
+        tool_name="record_conflict",
+        output_obj={"ok": True, "output": message, "pre_signal": pre_signal, "rationale": payload.get("rationale", "")},
+    )
+    return True
 
 
 def _observation(session, case, user_texts, latest_text, message_id, signals, retrieved) -> dict:

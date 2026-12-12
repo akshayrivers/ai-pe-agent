@@ -11,6 +11,24 @@ from app.models import Case, CaseFact
 from app.timeutil import utcnow
 
 TYPES = ["bug", "feature", "enhancement", "config_ops", "duplicate"]
+TYPE_ALIASES = {
+    "bug_report": "bug",
+    "defect": "bug",
+    "incident": "bug",
+    "error": "bug",
+    "new_feature": "feature",
+    "requirement": "feature",
+    "feature_request": "feature",
+    "enhancement_request": "enhancement",
+    "improvement": "enhancement",
+    "config": "config_ops",
+    "configuration": "config_ops",
+    "operational": "config_ops",
+    "ops": "config_ops",
+    "policy": "config_ops",
+    "compliance": "config_ops",
+    "duplicate_request": "duplicate",
+}
 
 
 def active_facts(session: Session, case_id: str) -> dict[str, dict]:
@@ -40,9 +58,12 @@ def merge_facts(session: Session, case_id: str, extracted: list[dict], source: s
         rows = session.exec(select(CaseFact).where(CaseFact.case_id == case_id, CaseFact.key == key)).all()
         confirmed = [row for row in rows if row.status == "confirmed"]
         if confirmed and confirmed[-1].value.strip().lower() != value.lower():
+            old_norm = confirmed[-1].value.strip().lower()
+            new_norm = value.lower()
             old_tokens = set(tokenize(confirmed[-1].value))
             new_tokens = set(tokenize(value))
-            if len(old_tokens & new_tokens) >= 4:
+            refinement = old_norm in new_norm or new_norm in old_norm or len(old_tokens) <= 3
+            if refinement or len(old_tokens & new_tokens) >= 4:
                 confirmed[-1].value = value
                 confirmed[-1].confidence = confidence
                 confirmed[-1].source = source
@@ -120,23 +141,32 @@ def record_assumptions(session: Session, case: Case, type_: str, facts: dict) ->
 
 
 def validate_classification(data: dict) -> dict:
-    if data.get("type") not in TYPES:
+    raw_type = str(data.get("type") or "").strip().lower().replace(" ", "_").replace("-", "_")
+    type_ = TYPE_ALIASES.get(raw_type, raw_type)
+    if type_ not in TYPES:
         raise ValueError("type")
     confidence = float(data.get("confidence"))
-    if not 0 <= confidence <= 1:
-        raise ValueError("confidence")
-    if not str(data.get("would_change_if") or "").strip():
-        raise ValueError("would_change_if")
+    confidence = min(1.0, max(0.0, confidence))
     alternatives = data.get("alternatives") or {}
-    if any(name not in alternatives for name in TYPES):
-        raise ValueError("alternatives")
+    normalized = {}
+    for key, value in alternatives.items():
+        name = TYPE_ALIASES.get(str(key).strip().lower().replace(" ", "_"), str(key).strip().lower())
+        if name in TYPES:
+            try:
+                normalized[name] = float(value)
+            except (TypeError, ValueError):
+                continue
+    for name in TYPES:
+        normalized.setdefault(name, 0.05)
+    normalized[type_] = max(normalized.get(type_, 0.0), confidence)
+    would = str(data.get("would_change_if") or "").strip() or "new evidence changes the leading hypothesis"
     return {
-        "type": data["type"],
+        "type": type_,
         "confidence": confidence,
         "rationale": str(data.get("rationale") or ""),
         "evidence_refs": list(data.get("evidence_refs") or []),
-        "alternatives": {name: float(alternatives[name]) for name in TYPES},
-        "would_change_if": str(data["would_change_if"]),
+        "alternatives": normalized,
+        "would_change_if": would,
     }
 
 

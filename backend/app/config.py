@@ -24,6 +24,7 @@ class Settings:
     llm_base_url: str
     llm_api_key: str
     llm_model: str
+    llm_fast_model: str
     llm_fallback_base_url: str
     llm_fallback_api_key: str
     llm_fallback_model: str
@@ -42,7 +43,8 @@ def load_settings() -> Settings:
         llm_mode=os.environ.get("LLM_MODE", "mock"),
         llm_base_url=os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1"),
         llm_api_key=os.environ.get("LLM_API_KEY", ""),
-        llm_model=os.environ.get("LLM_MODEL", "llama-3.3-70b-versatile"),
+        llm_model=os.environ.get("LLM_MODEL", "openai/gpt-oss-20b"),
+        llm_fast_model=os.environ.get("LLM_FAST_MODEL", "openai/gpt-oss-20b"),
         llm_fallback_base_url=os.environ.get(
             "LLM_FALLBACK_BASE_URL",
             "https://generativelanguage.googleapis.com/v1beta/openai/",

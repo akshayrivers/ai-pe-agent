@@ -10,6 +10,8 @@ def prereq_error(tool: str, args: dict, view: dict) -> str | None:
             return "missing prerequisites: " + ", ".join(missing)
         if view.get("failed_patches", 0) >= 2:
             return "Two patches already failed. Call escalate."
+        if view.get("latest_patch_status") == "proposed":
+            return "run_tests on the current patch before proposing another"
     if tool == "escalate" and view.get("failed_patches", 0) == 1:
         return "Revise the hypothesis and run tests once more before escalating."
     if tool == "run_tests" and not view.get("has_patch") and not args.get("patch_id"):
@@ -18,6 +20,8 @@ def prereq_error(tool: str, args: dict, view: dict) -> str | None:
         return "latest patch has not passed tests"
     if tool == "create_tickets" and view.get("prd_status") != "approved":
         return "PRD is not approved"
+    if tool == "request_approval" and args.get("kind") == "patch" and not view.get("latest_patch_passed"):
+        return "run_tests must pass before a patch approval"
     if tool == "request_approval" and args.get("kind") == "rule_change":
         if "read_config" not in view.get("tools_ok", []) or "search_knowledge" not in view.get("tools_ok", []):
             return "rule_change requires read_config and search_knowledge"

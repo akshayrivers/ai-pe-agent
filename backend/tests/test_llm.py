@@ -18,6 +18,31 @@ def test_repairs_malformed_tool_json():
     assert json.loads(result.text)["tool"] == "ask_user"
 
 
+def test_parse_json_finds_object_in_preamble():
+    from app.llm import parse_json
+
+    data = parse_json('Here is the object:\n{"tool":"read_config","arguments":{}}\nThanks')
+    assert data["tool"] == "read_config"
+
+
+def test_rate_limit_uses_longer_backoff():
+    waits = []
+
+    def primary(_messages):
+        class Limited(Exception):
+            status_code = 429
+
+        raise Limited()
+
+    client = LLMClient(primary=primary, sleeper=lambda seconds: waits.append(seconds))
+    try:
+        client.complete(purpose="classify", messages=[], observation={})
+    except Exception:
+        pass
+    assert waits
+    assert min(waits) >= 2
+
+
 def test_falls_back_when_primary_is_down():
     def primary(_messages):
         raise RuntimeError("down")

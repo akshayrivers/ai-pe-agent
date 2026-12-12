@@ -87,6 +87,7 @@ def _view(ctx, args: dict) -> dict:
         "failed_patches": failed,
         "has_patch": bool(patches) or bool(args.get("patch_id")),
         "latest_patch_passed": bool(latest and latest.test_passed),
+        "latest_patch_status": latest.status if latest else "",
         "prd_status": prd_status,
         "open_conflict": bool(open_conflict),
         "locked_change": locked_change,
@@ -240,6 +241,18 @@ def tool_set_fact(ctx, args):
     return ToolResult(output=f"fact {args.get('key')} recorded")
 
 
+
+def _locate_snippet(original: str, old: str) -> str | None:
+    if old and original.count(old) == 1:
+        return old
+    stripped = old.strip()
+    if stripped and "\n" not in stripped:
+        hits = [line for line in original.splitlines(keepends=True) if line.strip() == stripped]
+        if len(hits) == 1:
+            return hits[0]
+    return None
+
+
 def tool_propose_patch(ctx, args):
     from app.agent.tools.registry import ToolResult
 
@@ -251,10 +264,18 @@ def tool_propose_patch(ctx, args):
     original = path.read_text()
     old = str(args.get("old_snippet") or "")
     new = str(args.get("new_snippet") or "")
-    count = original.count(old)
-    if count != 1:
-        return ToolResult(output=f"snippet matched {count} times", ok=False)
-    updated = original.replace(old, new, 1)
+    located = _locate_snippet(original, old)
+    if located is None:
+        return ToolResult(
+            output="snippet matched 0 times. Copy one unique line from read_code, including its spaces.",
+            ok=False,
+        )
+    replacement = new
+    if located != old and located.endswith("\n") and not replacement.endswith("\n"):
+        replacement += "\n"
+    updated = original.replace(located, replacement, 1)
+    old = located
+    new = replacement
     diff = "".join(
         difflib.unified_diff(
             original.splitlines(keepends=True),

@@ -553,7 +553,22 @@ def _advance(actions, done, prds, patches, prs, observation) -> dict:
 class MockLLM:
     def complete(self, *, purpose: str, messages: list[dict], observation: dict) -> LLMResult:
         started = time.perf_counter()
-        if purpose == "extract_facts":
+        if purpose == "check_contradiction":
+            pre = observation.get("phrase_pre_signal") or []
+            decisions = observation.get("locked_decisions") or []
+            if not pre:
+                payload = {"contradicts": False, "decision_key": "", "rationale": "The message does not change a locked decision."}
+            else:
+                key = pre[0]
+                chosen = next((item for item in decisions if item.get("key") == key), decisions[0] if decisions else {})
+                payload = {
+                    "contradicts": True,
+                    "decision_key": key,
+                    "position_b": observation.get("latest_user_text") or "",
+                    "rationale": "The phrase pre-signal matches a locked decision and the message asks for the opposite outcome.",
+                    "statement": chosen.get("statement", ""),
+                }
+        elif purpose == "extract_facts":
             payload = {"facts": extract_facts(observation.get("latest_user_text") or "")}
         elif purpose == "phrase_question":
             challenge = observation.get("challenge")
