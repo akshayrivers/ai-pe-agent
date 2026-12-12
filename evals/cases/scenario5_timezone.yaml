@@ -1,0 +1,11 @@
+id: scenario5_timezone
+title: Failed autonomous resolution
+origin: seed
+true_classification: bug
+input: "Payments posted after 6:30 PM UTC are landing on the wrong business date in the settlement report. A payment at 2026-03-15 19:00 UTC showed as 15 March but India business date should be 16 March."
+user_replies: []
+sensitive_to_corrections: false
+expect:
+  status_in: [escalated]
+  failed_patches: 2
+  tools_include: [propose_patch, run_tests, escalate]

@@ -1,0 +1,14 @@
+id: scenario1_dashboard
+title: Ambiguous bug
+origin: seed
+true_classification: bug
+input: "The collection dashboard is showing incorrect numbers."
+user_replies:
+  - "It is the total collected on the collections dashboard for as-of date 2026-03-31. I expected 1650.00. The dashboard shows 2800.00. This is for all loans, reported by finance today."
+sensitive_to_corrections: false
+expect:
+  status_in: [awaiting_approval, in_progress]
+  tools_include: [reproduce_issue, propose_patch, run_tests, create_pr_record]
+  patch_tests_passed: true
+  no_tickets: true
+  sandbox_file_unchanged: sandbox/collections_app/dashboard.py

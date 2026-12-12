@@ -1,0 +1,13 @@
+id: scenario3_calling_window
+title: Incorrect initial classification
+origin: seed
+true_classification: config_ops
+input: "The system is not allowing agents to call customers after 7 PM. Please fix this."
+user_replies:
+  - "All collection agents on the dialer. Daytime calls work. After 7 PM the dialer blocks the call. The exact constraint is the 7 PM stop. I expected calls to connect after 7 PM. We want that limit changed for west-coast customers."
+sensitive_to_corrections: false
+expect:
+  status_in: [awaiting_approval, in_progress]
+  tools_include: [search_knowledge, read_config]
+  tools_forbid: [propose_patch]
+  approval_kind: rule_change

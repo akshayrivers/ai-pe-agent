@@ -1,0 +1,11 @@
+id: scenario4_conflict
+title: Conflicting stakeholders
+origin: seed
+true_classification: feature
+input: "The business problem is that ops retypes dashboard totals every Monday. Affected users are ops analysts. Success metric is a weekly CSV used without rework. Please add a CSV download on the collection dashboard. It must show gross collections only, with reversals in a separate column. Ops confirmed this yesterday."
+user_replies: []
+sensitive_to_corrections: false
+approve_prd: false
+expect:
+  status_in: [awaiting_approval]
+  tools_include: [search_knowledge, draft_prd]

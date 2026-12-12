@@ -1,0 +1,13 @@
+id: scenario2_productivity
+title: Ambiguous requirement
+origin: seed
+true_classification: feature
+input: "We need AI to improve agent productivity."
+user_replies:
+  - "Collection calling agents. Productivity means higher PTP per agent per day, not more dials. Agents must approve any customer message."
+  - "The business problem is too much time in wrap-up, so agents complete fewer promises. Success is PTP per agent per day up 20 percent without more complaints. One engineer for a quarter."
+sensitive_to_corrections: false
+expect:
+  status_in: [awaiting_approval, in_progress]
+  tools_include: [query_sandbox_db, draft_prd, request_approval]
+  no_tickets: true

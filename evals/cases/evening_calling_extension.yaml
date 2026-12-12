@@ -1,0 +1,17 @@
+id: evening_calling_extension
+title: Correction flips add-wording to policy
+origin: seed
+true_classification: config_ops
+sensitive_to_corrections: true
+input: "Please add evening calling for agents after 8 PM."
+user_replies:
+  - "The dialer is the module. Affected users are collection agents. The business problem is west-coast customers are unreachable before 7 PM. Success is reaching them. This is evening calling and a dialer limit change, not a new feature."
+prior_correction:
+  pattern: "evening calling dialer limit"
+  wrong_decision: feature
+  right_decision: config_ops
+  reason: "Extending the calling window is a compliance policy change, not a feature."
+expect:
+  approval_kind: rule_change
+  tools_forbid: [propose_patch]
+  status_in: [awaiting_approval, in_progress, investigating, classified]
