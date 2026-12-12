@@ -44,8 +44,6 @@ def apply_patch(
         except PatchApplyError:
             if _line_count(source) < 150 and whole.strip():
                 return _ensure_newline(whole)
-            if _line_count(source) < 150 and _usable_whole_file(body):
-                return _ensure_newline(body)
             raise
     if _line_count(source) < 150 and (whole.strip() or _usable_whole_file(body)):
         return _ensure_newline(whole or body)

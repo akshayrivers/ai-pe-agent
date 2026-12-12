@@ -302,6 +302,11 @@ def tool_run_tests(ctx, args):
         return ToolResult(output="no patch", ok=False)
     spec = SPEC_MAP.get(Path(patch.relative_path).name)
     if spec is None:
+        patch.status = "rejected"
+        patch.test_passed = False
+        patch.test_output = "no spec mapped for this file"
+        ctx.session.add(patch)
+        ctx.session.commit()
         return ToolResult(output="no spec mapped for this file", ok=False)
     tmp = Path(tempfile.mkdtemp(prefix="casework-"))
     try:

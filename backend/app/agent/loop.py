@@ -225,6 +225,17 @@ def _save_classification(session, case, data: dict, source: str = "model") -> Cl
     return row
 
 
+
+def _required_next(observation: dict) -> str:
+    patches = observation.get("patches") or []
+    latest = patches[-1] if patches else None
+    if latest and latest.get("status") == "proposed":
+        return "run_tests"
+    if (observation.get("failed_patches") or 0) >= 2:
+        return "escalate"
+    return ""
+
+
 def _tool_loop(session, case, user) -> None:
     settings = get_settings()
     empty_parses = 0
@@ -235,7 +246,15 @@ def _tool_loop(session, case, user) -> None:
             return
         texts = _user_texts(session, case.id)
         observation = _observation(session, case, texts, texts[-1] if texts else "", "", None, None)
+        required = _required_next(observation)
+        observation["required_next"] = required
         payload = _llm_json(session, case, "tool_step", observation)
+        if payload.get("_provider_error"):
+            empty_parses += 1
+            if empty_parses >= 2:
+                add_message(session, case, "assistant", "The model provider returned an error. I am stopping this turn.")
+                return
+            continue
         tool = str(payload.get("tool") or "")
         args = payload.get("arguments") if isinstance(payload.get("arguments"), dict) else {}
         if isinstance(payload.get("arguments"), str):
@@ -244,6 +263,24 @@ def _tool_loop(session, case, user) -> None:
                 args = parsed_args if isinstance(parsed_args, dict) else {}
             except json.JSONDecodeError:
                 args = {}
+        if required and tool and tool != required:
+            record(
+                session,
+                case_id=case.id,
+                kind="tool_call",
+                actor=user.id,
+                tool_name=tool,
+                input_obj=args,
+                output_obj={"ok": False, "output": f"required_next is {required}. Call that tool."},
+            )
+            case.step_count += 1
+            session.add(case)
+            session.commit()
+            empty_parses += 1
+            if empty_parses >= 2:
+                add_message(session, case, "assistant", f"I need to call {required} before doing anything else.")
+                return
+            continue
         if not tool:
             empty_parses += 1
             record(
@@ -257,6 +294,7 @@ def _tool_loop(session, case, user) -> None:
                 add_message(session, case, "assistant", "I could not parse the model response. Please restate the request.")
                 return
             continue
+        empty_parses = 0
         tools_ok = list(observation.get("tools_completed") or [])
         if not tools_ok:
             tools_ok = [item["tool"] for item in observation["tool_trace"] if item.get("ok")]
@@ -301,7 +339,7 @@ def _llm_json(session, case, purpose: str, observation: dict) -> dict:
             tool_name=purpose,
             output_obj={"ok": False, "output": scrub(str(exc))[:500]},
         )
-        return {}
+        return {"_provider_error": True}
     record(
         session,
         case_id=case.id,

@@ -77,7 +77,7 @@ def test_quota_error_switches_and_cools_down(monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "primary-key")
     monkeypatch.setenv("LLM_FALLBACK_BASE_URL", "https://fallback.example/v1")
     monkeypatch.setenv("LLM_FALLBACK_API_KEY", "fallback-key")
-    monkeypatch.setenv("LLM_FALLBACK_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("LLM_FALLBACK_MODEL", "gemini-3.5-flash-lite")
     llm._primary_down_until = 0.0
     reset_settings()
     reset_llm()

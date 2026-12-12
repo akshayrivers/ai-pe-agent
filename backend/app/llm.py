@@ -20,7 +20,9 @@ class LLMResult:
 
 
 def scrub(text: str) -> str:
-    return re.sub(r"gsk_[A-Za-z0-9]+", "[redacted]", text or "")
+    cleaned = re.sub(r"gsk_[A-Za-z0-9]+", "[redacted]", text or "")
+    cleaned = re.sub(r"AIza[0-9A-Za-z_\-]+", "[redacted]", cleaned)
+    return cleaned
 
 
 def parse_json(text: str) -> dict:
@@ -60,6 +62,7 @@ class LLMClient:
         else:
             model = _model_for(purpose)
             text, tokens_in, tokens_out, provider = self._live(messages, model, _max_tokens(purpose))
+            model = getattr(self, "_active_model", model)
         if purpose in {"extract_facts", "phrase_question", "classify", "check_contradiction", "tool_step"}:
             try:
                 parse_json(text)
@@ -76,6 +79,7 @@ class LLMClient:
                     text, tin2, tout2, provider = self._from_transport(repair)
                 else:
                     text, tin2, tout2, provider = self._live(repair, model, _max_tokens(purpose))
+                    model = getattr(self, "_active_model", model)
                 tokens_in += tin2
                 tokens_out += tout2
         latency_ms = int((time.perf_counter() - started) * 1000)
@@ -121,6 +125,7 @@ class LLMClient:
         fallback_ready = bool(settings.llm_fallback_base_url and settings.llm_fallback_api_key)
         if fallback_ready and not primary_available():
             self._fallback_reason = "primary cooldown after quota error"
+            self._active_model = settings.llm_fallback_model
             text, tokens_in, tokens_out = self._retry(
                 lambda msgs: call(settings.llm_fallback_base_url, settings.llm_fallback_api_key, settings.llm_fallback_model),
                 messages,
@@ -132,12 +137,14 @@ class LLMClient:
                 messages,
                 raise_quota=fallback_ready,
             )
+            self._active_model = model
             return text, tokens_in, tokens_out, "primary"
         except Exception as exc:
             if not (fallback_ready and _is_quota_error(exc)):
                 raise
             note_primary_cooldown(_cooldown_seconds(exc))
             self._fallback_reason = scrub(str(exc))[:240]
+            self._active_model = settings.llm_fallback_model
             text, tokens_in, tokens_out = self._retry(
                 lambda msgs: call(settings.llm_fallback_base_url, settings.llm_fallback_api_key, settings.llm_fallback_model),
                 messages,
@@ -149,9 +156,9 @@ class LLMClient:
 MAX_TOKENS = {
     "extract_facts": 350,
     "phrase_question": 180,
-    "classify": 400,
+    "classify": 500,
     "check_contradiction": 220,
-    "tool_step": 800,
+    "tool_step": 1400,
 }
 _primary_down_until = 0.0
 

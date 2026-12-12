@@ -67,9 +67,10 @@ def _execute(case: dict, apply_correction: bool) -> dict:
     from app.main import app
     from app.models import KnowledgeItem
 
+    live = os.environ.get("LLM_MODE") == "live"
     tmp = tempfile.mkdtemp(prefix="casework-eval-")
     os.environ["DATABASE_URL"] = f"sqlite:///{tmp}/app.db"
-    os.environ["LLM_MODE"] = "mock"
+    os.environ["LLM_MODE"] = "live" if live else "mock"
     os.environ["FOLLOWUP_INTERVAL_SECONDS"] = "999999"
     reset_settings()
     reset_engine()
@@ -110,6 +111,17 @@ def _execute(case: dict, apply_correction: bool) -> dict:
             )
             response.raise_for_status()
             bundle = response.json()
+        if live:
+            for _ in range(2):
+                if bundle["case"]["status"] in {"awaiting_approval", "escalated", "resolved", "in_progress"}:
+                    break
+                response = client.post(
+                    f"/api/cases/{bundle['case']['id']}/messages",
+                    headers={"X-User-Token": "requester-token"},
+                    json={"content": "Please continue from the facts and tool results you already have."},
+                )
+                response.raise_for_status()
+                bundle = response.json()
         case_id = bundle["case"]["id"]
         audit_rows = client.get("/api/audit", headers={"X-User-Token": "requester-token"}, params={"case_id": case_id}).json()
     after_hash = _hash(ROOT / sandbox_file) if sandbox_file else ""
@@ -245,7 +257,7 @@ def _append_live(rows: list[dict]) -> None:
     header = [
         "## Live",
         "",
-        "Provider: Groq `llama-3.3-70b-versatile` via `LLM_MODE=live`. "
+        "Provider: configured live model (Groq openai/gpt-oss-20b, Gemini fallback on quota) via `LLM_MODE=live`. "
         "The scripted mock is not used. Scripted user replies from the YAML cases are posted as the user. "
         "Cost uses the API token counts and the same projected llama-3.3-70b rates.",
         "",

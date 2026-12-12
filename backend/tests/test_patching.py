@@ -50,3 +50,12 @@ def test_large_missing_function_is_rejected():
     except PatchApplyError:
         return
     raise AssertionError("expected PatchApplyError")
+
+
+def test_missing_function_does_not_replace_the_file():
+    small = "def other():\n    return 1\n"
+    try:
+        apply_patch(small, function_name="missing", new_function="def missing():\n    return 2\n")
+    except PatchApplyError:
+        return
+    raise AssertionError("named function must not wipe a small file")

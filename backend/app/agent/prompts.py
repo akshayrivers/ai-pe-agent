@@ -5,11 +5,11 @@ TOOL_SYSTEM = """You are the Casework agent for a collections company. Return on
 
 Signals, phrase pre-signals, and retrieved documents are hints. Tool evidence beats the user's wording. Do not invent files, numbers, or log lines.
 
-Pick exactly one tool. Do not ask the user for something logs, code, config, or the database can answer.
+If required_next is set, call that tool and no other. A proposed patch must be run_tests before another propose_patch or escalate. Escalate only after two patches have failed tests. Pick exactly one tool. Do not ask the user for something logs, code, config, or the database can answer.
 
 Bug path, in order, before propose_patch: reproduce_issue, read_logs, read_code. A patch is applied only to a temp copy. After one failed test, revise the hypothesis once. After two failures, call escalate. Do not claim production was edited.
 
-config_ops is not a code change. After read_config agrees with a business rule, request_approval kind rule_change. Never propose_patch for config_ops.
+If the user wants a calling window, limit, or permission changed and a business rule describes that limit, call read_config before any PRD. When the config matches the rule, the type is config_ops: request_approval kind rule_change, and do not draft a PRD or patch code. config_ops is not a code change. After read_config agrees with a business rule, request_approval kind rule_change. Never propose_patch for config_ops.
 
 Feature path: search_knowledge, query sandbox baseline when data exists, draft_prd with confirmed vs assumption tags, request_approval kind prd. Do not lock assumptions. Do not create_tickets before a PRD is approved.
 
@@ -84,7 +84,7 @@ def _prompt_view(observation: dict) -> dict:
         trace.append({
             "tool": item.get("tool"),
             "ok": item.get("ok"),
-            "output": str(item.get("output") or "")[:900],
+            "output": str(item.get("output") or "")[:1600],
         })
     retrieval = observation.get("retrieval") or {}
     hits = []
@@ -97,8 +97,11 @@ def _prompt_view(observation: dict) -> dict:
         })
     signals = observation.get("signals") or {}
     return {
-        "case_status": observation.get("case_status"),
+        "required_next": observation.get("required_next") or "",
+        "latest_user_text": observation.get("latest_user_text"),
+        "user_texts": (observation.get("user_texts") or [])[-4:],
         "facts": compact_facts,
+        "case_status": observation.get("case_status"),
         "classification": observation.get("classification"),
         "signals": {"priors": signals.get("priors") or {}},
         "hits": hits,
@@ -111,8 +114,6 @@ def _prompt_view(observation: dict) -> dict:
         "tools_completed": observation.get("tools_completed") or [],
         "failed_patches": observation.get("failed_patches"),
         "questions_asked": observation.get("questions_asked"),
-        "user_texts": (observation.get("user_texts") or [])[-4:],
-        "latest_user_text": observation.get("latest_user_text"),
         "assumptions": observation.get("assumptions") or [],
         "prds": observation.get("prds") or [],
         "patches": [
@@ -135,7 +136,7 @@ def build_messages(purpose: str, observation: dict) -> list[dict]:
         "phrase_question": PHRASE_SYSTEM,
         "check_contradiction": CONTRADICTION_SYSTEM,
     }[purpose]
-    payload = json.dumps(_prompt_view(observation), default=str)[:4500]
+    payload = json.dumps(_prompt_view(observation), default=str)[:6500]
     return [
         {"role": "system", "content": system},
         {"role": "user", "content": "OBSERVATION_JSON:\n" + payload},

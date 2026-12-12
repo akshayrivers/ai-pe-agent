@@ -50,7 +50,7 @@ def load_settings() -> Settings:
             "https://generativelanguage.googleapis.com/v1beta/openai/",
         ),
         llm_fallback_api_key=os.environ.get("LLM_FALLBACK_API_KEY", ""),
-        llm_fallback_model=os.environ.get("LLM_FALLBACK_MODEL", "gemini-2.5-flash"),
+        llm_fallback_model=os.environ.get("LLM_FALLBACK_MODEL", "gemini-3.5-flash-lite"),
         database_url=os.environ.get("DATABASE_URL", "sqlite:///./data/app.db"),
         followup_interval_seconds=int(os.environ.get("FOLLOWUP_INTERVAL_SECONDS", "300")),
         followup_stale_seconds=int(os.environ.get("FOLLOWUP_STALE_SECONDS", "86400")),
