@@ -51,3 +51,11 @@ An earlier attempt to start Docker Desktop exited before the socket existed (`mo
 - A patch that changes two functions, or a file of 150 lines or more without a named function. The apply path replaces one function, or the whole file when it is shorter than 150 lines.
 - Automatic resolution of an open stakeholder conflict. A human has to decide. `update_prd` stays blocked while a conflict is open.
 - The spec tests under `sandbox/tests/spec` fail if you run them against the real tree. That is the planted state, not a regression in the agent.
+
+## Fault injection and the live eval
+
+`python -m evals.run --live` is still incomplete. Groq's daily token cap and Gemini's 500 requests/day were both spent on 13 Dec 2026. What was verified live before that, on Gemini after the first Groq call: scenario 1 passed a `collection_total` patch in 21 calls and 32,544 input tokens (the earlier Groq run was 46 calls and 117,912 input tokens and did not pass); scenario 2 was a feature with wrap-up 750 and PTP 11; scenario 3 was `config_ops` with an admin rule change and no patch; scenario 4 kept an open gross-versus-net conflict; scenario 5's live model passed a `ZoneInfo` fix, so it did not escalate. Unseen WhatsApp was `config_ops`, the slow dialer was a passing `diagnose_slowness` patch, the report contradiction was recorded, and "collection numbers are not matching" failed once then passed.
+
+The harness scores the latest classification. Scenario 3's expected label is `config_ops`. An early stop used to score the intake label instead. `--live` now continues until a terminal or awaiting status, and `--max-calls` writes partial results. That continue path was not re-run against a live model.
+
+A summer New York settlement case is in the spec suite so a fixed UTC-5 offset fails even when a January case passes. `force_test_failure` is the backup when a correct fix would otherwise pass. Blank PRD fields are rejected once, then stored as open questions.

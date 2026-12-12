@@ -63,6 +63,93 @@ curl -fsS http://127.0.0.1:8000/api/health
 docker stop ai-pe-agent-smoke
 ```
 
+
+## Demo runbook
+
+Start with `LLM_MODE=mock` if the free quotas are spent. Build the UI once (`npm ci && npm run build` in `frontend/`), then:
+
+```bash
+PYTHONPATH=backend .venv/bin/python -m uvicorn app.main:app --port 8000
+```
+
+Open http://127.0.0.1:8000. The role switcher is the user menu. Tokens are `requester-token`, `pm-token`, `engineer-token`, and `admin-token`.
+
+Point at the audit timeline after each beat. Injected faults show up there as `fault` and as a system message in the case.
+
+### 1. Dashboard numbers are wrong
+
+Role: Riya Sen (requester). New case. Paste:
+
+```
+The collection dashboard is showing incorrect numbers.
+```
+
+The agent should ask what number you expected. Reply:
+
+```
+It is the total collected on the collections dashboard for as-of date 2026-03-31. I expected 1650.00. The dashboard shows 2800.00. This is for all loans, reported by finance today.
+```
+
+Point out: classification `bug`, the reproduce line 2800 versus 1650, the patch diff, a passing spec run, and an engineer approval. Switch to Dev Shah and approve the patch. The sandbox file on disk does not change.
+
+### 2. Agent productivity
+
+Stay as Riya. New case:
+
+```
+We need AI to improve agent productivity.
+```
+
+Answer the questions with PTP per agent per day, not more dials, then wrap-up as the problem and a 20 percent PTP goal. Point out: type `feature`, the SQL baseline (wrap-up about 750 seconds, PTP about 11), alternatives that mention wrap-up, and a PM approval. Switch to Arun Mehta. He can approve the PRD. Dev Shah cannot.
+
+### 3. Calling window
+
+As Riya:
+
+```
+The system is not allowing agents to call customers after 7 PM. Please fix this.
+```
+
+Reply that all collection agents are blocked after 7 PM, daytime calls work, and the limit should change for west-coast customers. Point out: the first label can lean bug or enhancement, then `read_config` shows 19:00 and the TRAI rule, and the stored type becomes `config_ops`. There is no code patch. Switch to Noor Khan and show the `rule_change` approval. Approving it does not edit `config.yaml`.
+
+### 4. CSV export conflict
+
+As Riya, one message is enough:
+
+```
+The business problem is that ops retypes dashboard totals every Monday. Affected users are ops analysts. Success metric is a weekly CSV used without rework. Please add a CSV download on the collection dashboard. It must show gross collections only, with reversals in a separate column. Ops confirmed this yesterday.
+```
+
+Switch to Arun and approve the PRD so the gross-separate decision locks. Switch back to Riya and send:
+
+```
+Finance requires net collections with reversals subtracted inline and no separate reversals column. Update the PRD.
+```
+
+Point out: one PRD version, an open conflict with both positions, and the locked decision still `gross_separate`.
+
+### 5. Business date, including a failure
+
+As Riya:
+
+```
+Payments posted after 6:30 PM UTC are landing on the wrong business date in the settlement report. A payment at 2026-03-15 19:00 UTC showed as 15 March but India business date should be 16 March.
+```
+
+In mock mode the agent tries plus five hours, then plus 5:30, both fail, and the case escalates. The spec also contains `test_dst_late_night_settlement_not_fixed_eastern_offset`: 2026-07-15 04:30 UTC is 15 July in New York (EDT, UTC-4). A fixed UTC-5 offset returns 14 July, so a plausible single-offset fix fails for real.
+
+If a live model writes a correct `ZoneInfo` fix and the tests pass, switch to Noor Khan, open Metrics, set fault mode `force_test_failure`, and Apply. Rerun the case. `run_tests` still runs pytest, then reports that DST failure and the timeline shows the injected fault. Turn the fault off before the next scenario.
+
+Other modes, same Metrics form: `llm_malformed` corrupts the next N responses so the JSON repair runs; `tool_error` raises a named tool; `provider_down` skips the primary provider and uses the fallback.
+
+### Classification override
+
+As Arun or Noor, open a case whose label you disagree with. In the inspector, Human override: set the type, give a reason, and a pattern such as `evening calling dialer limit`. Submit. The new classification is `source=human`, a correction is stored, and the next similar case can cite it. The evening opening for that demo is: "Please add evening calling for agents after 8 PM."
+
+### Quotas
+
+Groq's free tier resets daily per model (the cap that stopped `openai/gpt-oss-20b` was 200,000 tokens). Gemini's free tier is 500 requests per day for `gemini-3.5-flash-lite` and resets at midnight Pacific. Record the demo video after a reset. Until then use `LLM_MODE=mock`. `python -m evals.run --live` can take `--provider gemini`, `--model`, `--pace-seconds`, `--max-calls`, and `--max-turns`. A 429 or a spent budget writes the partial table and stops.
+
 ## Where to read next
 
 - `docs/architecture.md` for the loop, intake, and guards
