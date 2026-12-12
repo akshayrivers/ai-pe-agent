@@ -1,0 +1,4 @@
+2026-03-31T18:05:11+05:30 WARNING dashboard collection_total as_of=2026-03-31 value=2800.00 finance_ticket=expected 1650.00
+2026-03-02T19:05:02+05:30 INFO dialer agent=A12 customer=C88 result=blocked reason=outside calling window 09:00-19:00
+2026-03-02T18:42:18+05:30 INFO dialer agent=A12 customer=C91 result=allowed
+2026-03-15T19:00:04+00:00 ERROR settlement posted_at=2026-03-15T19:00:00Z business_date=2026-03-15 tz_config=Asia/Kolkata expected_business_date=2026-03-16
