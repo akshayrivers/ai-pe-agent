@@ -1,10 +1,18 @@
 # Known limitations
 
-## No live model run in this environment
+## Live Groq model
 
-`GROQ_API_KEY` and `GEMINI_API_KEY` were not set. The five scenarios, the API tests, and `evals/results.md` were verified with `MockLLM` only. The OpenAI-compatible client, retries, fallback, and JSON repair are implemented and unit-tested with a fake transport. They were not exercised against Groq or Gemini.
+`llama-3.3-70b-versatile` returns `model_not_found` on this Groq key. The account's chat models include `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and `qwen/qwen3.8-27b`. A short JSON call to `openai/gpt-oss-120b` succeeded, but a normal tool prompt did not return within 75 seconds. The default `LLM_MODEL` and `LLM_FAST_MODEL` are therefore `openai/gpt-oss-20b`. Tool steps can be pointed at `openai/gpt-oss-120b` by setting `LLM_MODEL` if the account's latency allows it. Intake calls (extract, phrase, classify, contradiction check) always use `LLM_FAST_MODEL`.
 
-`MockLLM` follows a script for the five assignment wordings, the evening-calling correction case, and a generic holding reply. An unseen sentence in mock mode will not investigate the sandbox. Set `LLM_MODE=live` for that. The guards (slot choice, stop rule, transitions, patch cap, RBAC) still apply.
+With `response_format=json_object`, gpt-oss sometimes emits a native tool call and Groq answers 400 `tool_use_failed`. The client reads `failed_generation` and treats that as the tool JSON. 429s back off. Other 4xx errors are not retried. A daily token cap (200,000 tokens on this key) stopped a full `python -m evals.run --live` after the manual sessions. The mock eval table in `evals/results.md` is unchanged.
+
+`MockLLM` is still the offline path. Unseen sentences in mock mode do not investigate the sandbox.
+
+## What the live model actually did
+
+On "The collection dashboard is showing incorrect numbers" the model asked what total the dashboard should show. After the reply (expected 1650, shown 2800, all loans, as of 2026-03-31) it classified the case as a bug (about 0.9) and cited the 2024 double-count write-up without closing it as a duplicate. `reproduce_issue` returned dashboard 2800 versus an independent sum of 1650. It read `dashboard.py` and the dashboard log line. The first patch removed the allocation add but left reversed rows in the total, and the spec test failed. A later rewrite of the SQL did not match the file text exactly, so the patch was refused. It also tried to request engineer approval before tests passed; that is now rejected until `run_tests` passes.
+
+A vague fact such as module `dashboard` is replaced, not challenged, when the next value contains it (`collections dashboard`). A short confirmed fact (three tokens or fewer) is treated as a refinement when a longer value arrives. Real conflicts on locked decisions go through an LLM check. The phrase list is only a pre-signal in that prompt. The mock still treats a positive pre-signal as a contradiction so the scripted scenario 4 test stays stable.
 
 ## The sandbox is never patched, on purpose
 
@@ -22,7 +30,7 @@ Search is keyword overlap and TF-IDF over a few seeded documents. Paraphrases th
 
 A confirmed fact is updated instead of challenged when the new wording shares at least four tokens with the old one. That keeps "PTP per day" and "PTP per day, up 20 percent" as one fact. A subtler contradiction that shares that much vocabulary will be missed.
 
-Locked-decision conflicts are detected with a phrase list (`net collection`, `gross collection`, and similar) keyed by decision value. A paraphrase outside that list will not open a conflict unless the model calls `record_conflict` itself. The scripted mock does not reach that tool on the scenario 4 path because the phrase list matches the scripted finance message.
+Locked-decision conflicts are decided by the model (`check_contradiction`). A phrase list is only a pre-signal in that prompt. In mock mode the scripted model treats a positive pre-signal as a contradiction so scenario 4 stays deterministic. A live model can miss a paraphrase or flag a message that is only a clarification.
 
 ## Follow-ups
 
@@ -32,9 +40,9 @@ Notifications are in-app only. Nothing is emailed or posted to Slack. The stale 
 
 Token counts for the mock are `len(text)//4`. Cost uses the Groq 70B rates above even when the provider string is `mock`. Live calls use the API's usage field when it is present. Mock LLM latency often rounds to 0 ms. Tool latency includes the temp pytest run.
 
-## Docker daemon
+## Docker
 
-`docker build` could not be completed in this session. Docker Desktop's backend started, then exited (`monitor exited: exit status 150`) while trying to open its error window (`unexpected EOF`). The socket `~/.docker/run/docker.sock` never came up. The Dockerfile and `render.yaml` are in the repo. Run the README smoke commands locally once Docker Desktop is running.
+An earlier attempt to start Docker Desktop exited before the socket existed (`monitor exited: exit status 150`). The container definition on main is the later deploy commit, which listens on Render's `PORT` and runs as non-root. Run the README smoke commands once the Docker daemon is up.
 
 ## Not done
 

@@ -32,7 +32,7 @@ Demo users, sent as `X-User-Token`:
 | Dev Shah | engineer | `engineer-token` |
 | Noor Khan | admin | `admin-token` |
 
-For a live model, set `LLM_MODE=live` and `LLM_API_KEY`. The default base URL is Groq (`llama-3.3-70b-versatile`). If the primary provider fails, the client retries and then calls `LLM_FALLBACK_*` (Gemini's OpenAI-compatible endpoint).
+For a live model, set `LLM_MODE=live` and `LLM_API_KEY`. Live calls use Groq `openai/gpt-oss-20b` for tool steps and for `LLM_FAST_MODEL` (extraction, questions, classification). `openai/gpt-oss-120b` is available but a normal tool prompt did not return within 75 seconds, so it is not the default. `llama-3.3-70b-versatile` returns model_not_found on current Groq accounts. If the primary provider fails, the client retries and then calls `LLM_FALLBACK_*` (Gemini's OpenAI-compatible endpoint).
 
 ## Sandbox
 
@@ -48,7 +48,7 @@ There is no Render CLI in this environment. Deploy from the dashboard:
 
 1. Push `main` to GitHub `akshayrivers/ai-pe-agent`.
 2. In Render: New, Blueprint, connect that repo. Render reads `render.yaml`.
-3. Leave `LLM_MODE=mock` for a demo with no key. For a live model, set `LLM_MODE=live` and paste `LLM_API_KEY`. The fallback key is optional. If Groq returns `model_not_found` for `llama-3.3-70b-versatile`, set `LLM_MODEL` to a current model such as `openai/gpt-oss-20b`.
+3. Leave `LLM_MODE=mock` for a demo with no key. For a live model, set `LLM_MODE=live` and paste `LLM_API_KEY`. Defaults are `LLM_MODEL=openai/gpt-oss-20b` and `LLM_FAST_MODEL=openai/gpt-oss-20b`. The fallback key is optional.
 4. Deploy. `GET /api/health` returns `{"ok": true}`. In the UI, choose Riya Sen. The role switcher sends `requester-token`.
 5. Free instances sleep. The first request after idle can take about a minute. SQLite lives on the instance disk and is wiped on a new deploy.
 

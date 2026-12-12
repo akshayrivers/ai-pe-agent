@@ -99,4 +99,12 @@ The loop, intake, sandbox, five scenarios, evals, and the API match the plan and
 
 `MockLLM` is the stand-in for the hosted model. A same-fact elaboration that shares four or more tokens updates the fact instead of opening a challenge, so "PTP per day" and "PTP per day, up 20 percent" stay one slot. That rule is in `known-limitations.md`.
 
-No Groq or Gemini key was available here, so live provider calls were not part of the verification. JSON repair and fallback were tested with an in-process fake client.
+## 11. Which Groq model
+
+Considered keeping `llama-3.3-70b-versatile` as the default because that was the original choice.
+
+Rejected for this key. Groq returns 404 `model_not_found`. Listing `/models` showed `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and `qwen/qwen3.8-27b` as the usable chat models.
+
+Chosen: `openai/gpt-oss-20b` as both `LLM_MODEL` and `LLM_FAST_MODEL`. `gpt-oss-120b` answered a short JSON call but did not return a full tool prompt within 75 seconds, so it is not the default. Intake calls use the fast model even if `LLM_MODEL` is later pointed at 120b. JSON mode stays on. When Groq rejects a native tool call with `tool_use_failed`, `failed_generation` is accepted as the tool JSON. Daily token quota on the free tier (200k) is a real limit and stopped a complete live eval pass.
+
+Live verification used Groq `openai/gpt-oss-20b`. The dashboard complaint was classified as a bug, reproduced as 2800 versus 1650, and a first patch failed the spec test because reversed rows were still included. A passing patch was not finished before the token cap. Mock tests still pass, and `python -m evals.run --live` is implemented for a later run when the quota resets.
