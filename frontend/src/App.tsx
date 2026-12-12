@@ -21,6 +21,7 @@ import {
   type Classification,
   type Conflict,
   type Decision,
+  type FaultState,
   type Metrics,
   type NotificationItem,
   type Patch,
@@ -1540,10 +1541,52 @@ function NotificationsView({
   );
 }
 
-function MetricsView({ token, onError }: { token: string; onError: (error: unknown) => void }) {
+function MetricsView({
+  token,
+  role,
+  onError,
+}: {
+  token: string;
+  role: string;
+  onError: (error: unknown) => void;
+}) {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [faultMode, setFaultMode] = useState("off");
+  const [toolName, setToolName] = useState("run_tests");
+  const [remaining, setRemaining] = useState(1);
+  const [faultNote, setFaultNote] = useState("");
+
+  useEffect(() => {
+    if (role !== "admin") return;
+    let cancelled = false;
+    api
+      .fault(token)
+      .then((state: FaultState) => {
+        if (cancelled) return;
+        setFaultMode(state.mode || "off");
+        if (state.tool_name) setToolName(state.tool_name);
+        if (state.remaining) setRemaining(state.remaining);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) onError(error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, role, onError]);
+
+  async function applyFault(mode: string) {
+    setFaultNote("");
+    try {
+      const next = await api.setFault(token, { mode, tool_name: toolName, remaining });
+      setFaultMode(next.mode);
+      setFaultNote(next.mode === "off" ? "Faults are off." : `Fault mode is ${next.mode}.`);
+    } catch (error) {
+      onError(error);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -1625,6 +1668,55 @@ function MetricsView({ token, onError }: { token: string; onError: (error: unkno
             )}
           </article>
         </div>
+      ) : null}
+      {role === "admin" ? (
+        <form
+          className="fault-box stack"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void applyFault(faultMode);
+          }}
+        >
+          <h3>Fault injection</h3>
+          <p className="muted">
+            Admin only. A fired fault is written to the case audit timeline and as a system message. Turn it off when the demo beat is done.
+          </p>
+          <label className="field">
+            <span>Mode</span>
+            <select value={faultMode} onChange={(event) => setFaultMode(event.target.value)}>
+              <option value="off">off</option>
+              <option value="force_test_failure">force_test_failure</option>
+              <option value="llm_malformed">llm_malformed</option>
+              <option value="tool_error">tool_error</option>
+              <option value="provider_down">provider_down</option>
+            </select>
+          </label>
+          {faultMode === "tool_error" ? (
+            <label className="field">
+              <span>Tool name</span>
+              <input value={toolName} onChange={(event) => setToolName(event.target.value)} />
+            </label>
+          ) : null}
+          {faultMode === "llm_malformed" ? (
+            <label className="field">
+              <span>Next N responses</span>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                value={remaining}
+                onChange={(event) => setRemaining(Number(event.target.value))}
+              />
+            </label>
+          ) : null}
+          <div className="row">
+            <button type="submit">Apply fault</button>
+            <button type="button" onClick={() => void applyFault("off")}>
+              Turn off
+            </button>
+          </div>
+          {faultNote ? <p>{faultNote}</p> : null}
+        </form>
       ) : null}
     </div>
   );
@@ -1828,7 +1920,7 @@ export function App() {
           onChanged={() => setNotesReload((value) => value + 1)}
         />
       ) : (
-        <MetricsView key={token} token={token} onError={onError} />
+        <MetricsView key={token} token={token} role={role} onError={onError} />
       )}
     </div>
   );

@@ -232,6 +232,12 @@ export interface NotificationItem {
   created_at: string;
 }
 
+export interface FaultState {
+  mode: string;
+  tool_name: string;
+  remaining: number;
+}
+
 export interface Metrics {
   cases_total: number;
   by_status: Record<string, number>;
@@ -478,6 +484,12 @@ export const api = {
   },
   metrics(token: string): Promise<Metrics> {
     return request(token, "/api/metrics");
+  },
+  fault(token: string): Promise<FaultState> {
+    return request(token, "/api/faults");
+  },
+  setFault(token: string, body: { mode: string; tool_name: string; remaining: number }): Promise<FaultState> {
+    return request(token, "/api/faults", { method: "POST", body: JSON.stringify(body) });
   },
   feedback(
     token: string,

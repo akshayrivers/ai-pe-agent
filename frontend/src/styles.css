@@ -824,3 +824,21 @@ code {
     grid-template-columns: 1fr;
   }
 }
+
+.fault-box {
+  max-width: 520px;
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.fault-box h3 {
+  margin: 0 0 6px;
+}
+
+.fault-box .row {
+  display: flex;
+  gap: 8px;
+}
