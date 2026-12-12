@@ -92,3 +92,11 @@ Considered OAuth.
 Rejected as out of scope for a take-home that must be clickable tomorrow.
 
 Chosen: four seeded tokens and an `X-User-Token` header. The UI role switcher selects among them. This is documented as a limitation, not as security.
+
+## What shipped
+
+The loop, intake, sandbox, five scenarios, evals, and the API match the plan and the intake amendment. Patches gained `old_snippet` and `new_snippet` columns so a later `run_tests` call can reapply the change to a fresh temp copy. The case bundle adds parsed `signals`, `evidence_refs`, `alternatives`, and PRD `content` next to the stored JSON strings. Doc 06 records that.
+
+`MockLLM` is the stand-in for the hosted model. A same-fact elaboration that shares four or more tokens updates the fact instead of opening a challenge, so "PTP per day" and "PTP per day, up 20 percent" stay one slot. That rule is in `known-limitations.md`.
+
+No Groq or Gemini key was available here, so live provider calls were not part of the verification. JSON repair and fallback were tested with an in-process fake client.
