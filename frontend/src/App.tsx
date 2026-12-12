@@ -2,15 +2,19 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import {
   USERS,
   api,
+  canConfirmTicket,
   canDecide,
   canOverride,
+  canPatchTicket,
   errorDetail,
   formatScore,
   formatUsd,
   formatWhen,
   isStaff,
   parseJson,
+  prettyJson,
   type Approval,
+  type AuditEvent,
   type CaseBundle,
   type CaseFact,
   type CaseSummary,
@@ -21,6 +25,7 @@ import {
   type Patch,
   type PrdVersion,
   type Signals,
+  type Ticket,
   type Whoami,
 } from "./api";
 
@@ -58,6 +63,13 @@ const PRD_FIELDS: { key: string; label: string }[] = [
 ];
 
 const CLASS_TYPES = ["bug", "feature", "enhancement", "config_ops", "duplicate"];
+const TICKET_COLUMNS: { status: string; label: string }[] = [
+  { status: "open", label: "Open" },
+  { status: "in_progress", label: "In progress" },
+  { status: "blocked", label: "Blocked" },
+  { status: "pending_confirmation", label: "Pending confirmation" },
+  { status: "done", label: "Done" },
+];
 const PRIOR_ORDER = ["bug", "feature", "enhancement", "config_ops", "duplicate"];
 
 function loadToken(): string {
@@ -1004,6 +1016,437 @@ function CasesView({
   );
 }
 
+function ApprovalsView({
+  token,
+  role,
+  onError,
+  onClearError,
+  onActivity,
+  onOpenCase,
+}: {
+  token: string;
+  role: string;
+  onError: (error: unknown) => void;
+  onClearError: () => void;
+  onActivity: () => void;
+  onOpenCase: (id: string) => void;
+}) {
+  const [rows, setRows] = useState<Approval[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setFailed(false);
+    api
+      .listApprovals(token)
+      .then((next) => {
+        if (!cancelled) setRows(next);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setFailed(true);
+          setRows([]);
+          onError(error);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, reload, onError]);
+
+  async function decide(id: string, decision: "approved" | "rejected", comment: string) {
+    setBusyId(id);
+    onClearError();
+    try {
+      await api.decideApproval(token, id, decision, comment);
+      setReload((value) => value + 1);
+      onActivity();
+    } catch (error) {
+      onError(error);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <div className="page">
+      <h2>Pending approvals</h2>
+      {loading && rows.length === 0 ? <Empty>Loading approvals.</Empty> : null}
+      {!loading && !failed && rows.length === 0 ? <Empty>No pending approvals.</Empty> : null}
+      <div className="list-stack">
+        {rows.map((approval) => (
+          <article key={approval.id} className="stack-card">
+            <div className="card-head">
+              <strong>{approval.kind}</strong>
+              <StatusPill status={approval.status} />
+              <span className="muted">requires {approval.required_role}</span>
+            </div>
+            <p>{approval.summary || "No summary."}</p>
+            <p className="muted">
+              Case{" "}
+              <button type="button" className="link" onClick={() => onOpenCase(approval.case_id)}>
+                <code>{approval.case_id}</code>
+              </button>
+              {approval.target_id ? (
+                <>
+                  {" "}
+                  · target <code>{approval.target_id}</code>
+                </>
+              ) : null}
+            </p>
+            <DecideForm
+              approval={approval}
+              role={role}
+              disabled={busyId === approval.id}
+              onDecide={(decision, comment) => void decide(approval.id, decision, comment)}
+            />
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TicketCard({
+  ticket,
+  role,
+  busy,
+  onUpdate,
+  onConfirm,
+  onOpenCase,
+}: {
+  ticket: Ticket;
+  role: string;
+  busy: boolean;
+  onUpdate: (status: string, blocker: string) => void;
+  onConfirm: (accepted: boolean) => void;
+  onOpenCase: (id: string) => void;
+}) {
+  const [status, setStatus] = useState(ticket.status);
+  const [blocker, setBlocker] = useState(ticket.blocker ?? "");
+
+  useEffect(() => {
+    setStatus(ticket.status);
+    setBlocker(ticket.blocker ?? "");
+  }, [ticket.id, ticket.status, ticket.blocker]);
+
+  return (
+    <article className="ticket-card">
+      <strong>{ticket.title}</strong>
+      <p className="muted">
+        <button type="button" className="link" onClick={() => onOpenCase(ticket.case_id)}>
+          <code>{ticket.case_id}</code>
+        </button>
+      </p>
+      {ticket.description ? <p>{ticket.description}</p> : null}
+      <p>
+        <span className="muted">Acceptance: </span>
+        {ticket.acceptance_criteria}
+      </p>
+      <p className="muted">
+        Assignee {ticket.assignee_role || "unassigned"} · check {ticket.validation_check || "manual"}
+        {ticket.depends_on ? ` · depends on ${ticket.depends_on}` : ""}
+      </p>
+      {ticket.blocker ? <p>Blocker: {ticket.blocker}</p> : null}
+      {canPatchTicket(role) ? (
+        <div className="stack">
+          <label className="field">
+            <span>Status</span>
+            <select value={status} onChange={(event) => setStatus(event.target.value)}>
+              {TICKET_COLUMNS.map((column) => (
+                <option key={column.status} value={column.status}>
+                  {column.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Blocker</span>
+            <input value={blocker} onChange={(event) => setBlocker(event.target.value)} />
+          </label>
+          <button type="button" disabled={busy} onClick={() => onUpdate(status, blocker.trim())}>
+            Update
+          </button>
+        </div>
+      ) : null}
+      {ticket.status === "pending_confirmation" && canConfirmTicket(role) ? (
+        <div className="row-actions">
+          <button type="button" disabled={busy} onClick={() => onConfirm(true)}>
+            Accept
+          </button>
+          <button type="button" className="danger" disabled={busy} onClick={() => onConfirm(false)}>
+            Reject
+          </button>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+function TicketsView({
+  token,
+  role,
+  onError,
+  onClearError,
+  onActivity,
+  onOpenCase,
+}: {
+  token: string;
+  role: string;
+  onError: (error: unknown) => void;
+  onClearError: () => void;
+  onActivity: () => void;
+  onOpenCase: (id: string) => void;
+}) {
+  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setFailed(false);
+    api
+      .listTickets(token)
+      .then((next) => {
+        if (!cancelled) setTickets(next);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setFailed(true);
+          setTickets([]);
+          onError(error);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, reload, onError]);
+
+  async function refreshCase(ticketId: string, caseId: string, attemptedDone: boolean) {
+    const rows = await api.listTickets(token);
+    setTickets(rows);
+    const bundle = await api.getCase(token, caseId);
+    const updated = rows.find((item) => item.id === ticketId);
+    const bounced = attemptedDone && updated != null && updated.status !== "done";
+    setNotice(
+      bounced
+        ? `Refreshed case ${bundle.case.id}. Status is ${bundle.case.status}. The done check did not hold, so the ticket is ${updated.status.replaceAll("_", " ")}.`
+        : `Refreshed case ${bundle.case.id}. Status is ${bundle.case.status}.`,
+    );
+  }
+
+  async function update(ticket: Ticket, status: string, blocker: string) {
+    setBusyId(ticket.id);
+    onClearError();
+    setNotice("");
+    try {
+      await api.patchTicket(token, ticket.id, status, blocker);
+      if (status === "done") await refreshCase(ticket.id, ticket.case_id, true);
+      else setReload((value) => value + 1);
+      onActivity();
+    } catch (error) {
+      onError(error);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function confirm(ticket: Ticket, accepted: boolean) {
+    setBusyId(ticket.id);
+    onClearError();
+    setNotice("");
+    try {
+      await api.confirmTicket(token, ticket.id, accepted);
+      await refreshCase(ticket.id, ticket.case_id, false);
+      onActivity();
+    } catch (error) {
+      onError(error);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const known = new Set(TICKET_COLUMNS.map((column) => column.status));
+  const other = tickets.filter((ticket) => !known.has(ticket.status));
+
+  return (
+    <div className="page">
+      <h2>Tickets</h2>
+      {loading && tickets.length === 0 ? <Empty>Loading tickets.</Empty> : null}
+      {!loading && !failed && tickets.length === 0 ? <Empty>No tickets yet.</Empty> : null}
+      {notice ? <p className="note">{notice}</p> : null}
+      <div className="board">
+        {TICKET_COLUMNS.map((column) => {
+          const items = tickets.filter((ticket) => ticket.status === column.status);
+          return (
+            <section key={column.status} className="column">
+              <h3>
+                {column.label} <span className="num">{items.length}</span>
+              </h3>
+              {items.length === 0 && tickets.length > 0 ? <Empty>No tickets in this column.</Empty> : null}
+              {items.map((ticket) => (
+                <TicketCard
+                  key={ticket.id}
+                  ticket={ticket}
+                  role={role}
+                  busy={busyId === ticket.id}
+                  onOpenCase={onOpenCase}
+                  onUpdate={(status, blocker) => void update(ticket, status, blocker)}
+                  onConfirm={(accepted) => void confirm(ticket, accepted)}
+                />
+              ))}
+            </section>
+          );
+        })}
+        {other.length ? (
+          <section className="column">
+            <h3>Other</h3>
+            {other.map((ticket) => (
+              <TicketCard
+                key={ticket.id}
+                ticket={ticket}
+                role={role}
+                busy={busyId === ticket.id}
+                onOpenCase={onOpenCase}
+                onUpdate={(status, blocker) => void update(ticket, status, blocker)}
+                onConfirm={(accepted) => void confirm(ticket, accepted)}
+              />
+            ))}
+          </section>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function AuditView({
+  token,
+  initialCaseId,
+  onError,
+}: {
+  token: string;
+  initialCaseId: string | null;
+  onError: (error: unknown) => void;
+}) {
+  const [cases, setCases] = useState<CaseSummary[]>([]);
+  const [caseId, setCaseId] = useState(initialCaseId ?? "");
+  const [events, setEvents] = useState<AuditEvent[]>([]);
+  const [loadingCases, setLoadingCases] = useState(true);
+  const [loadingEvents, setLoadingEvents] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingCases(true);
+    api
+      .listCases(token)
+      .then((rows) => {
+        if (!cancelled) setCases(rows);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) onError(error);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCases(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, onError]);
+
+  useEffect(() => {
+    if (!caseId) {
+      setEvents([]);
+      setFailed(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingEvents(true);
+    setFailed(false);
+    api
+      .audit(token, caseId)
+      .then((rows) => {
+        if (!cancelled) {
+          setEvents([...rows].sort((a, b) => a.created_at.localeCompare(b.created_at)));
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setFailed(true);
+          setEvents([]);
+          onError(error);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingEvents(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, caseId, onError]);
+
+  return (
+    <div className="page">
+      <h2>Audit</h2>
+      <label className="field audit-picker">
+        <span>Case</span>
+        <select value={caseId} onChange={(event) => setCaseId(event.target.value)}>
+          <option value="">Select a case</option>
+          {cases.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.title || item.id}
+            </option>
+          ))}
+        </select>
+      </label>
+      {loadingCases ? <Empty>Loading cases.</Empty> : null}
+      {!caseId ? <Empty>Select a case to see its audit timeline.</Empty> : null}
+      {caseId && loadingEvents ? <Empty>Loading the audit timeline.</Empty> : null}
+      {caseId && !loadingEvents && !failed && events.length === 0 ? (
+        <Empty>This case has no audit events.</Empty>
+      ) : null}
+      <ol className="timeline">
+        {events.map((event) => (
+          <li key={event.id} className="audit-row">
+            <div className="audit-meta">
+              <time dateTime={event.created_at}>{formatWhen(event.created_at)}</time>
+              <span className="pill">{event.kind}</span>
+              <span>{event.tool_name || "no tool"}</span>
+              <span className="num">
+                in {event.tokens_in} · out {event.tokens_out}
+              </span>
+              <span className="num">{event.latency_ms} ms</span>
+              <span className="num">{formatUsd(event.cost_usd)}</span>
+              <span className="muted">{event.actor}</span>
+            </div>
+            <details>
+              <summary>Input and output</summary>
+              <h4>Input</h4>
+              <pre className="mono">{prettyJson(event.input_json) || "Empty."}</pre>
+              <h4>Output</h4>
+              <pre className="mono">{prettyJson(event.output_json) || "Empty."}</pre>
+            </details>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function Placeholder({ label }: { label: string }) {
   return (
     <div className="stage">
@@ -1028,6 +1471,11 @@ export function App() {
   }, []);
   const onClearError = useCallback(() => setBanner(null), []);
   const onSelect = useCallback((id: string | null) => setCaseId(id), []);
+  const openCase = useCallback((id: string) => {
+    setCaseId(id);
+    setView("cases");
+    setBanner(null);
+  }, []);
 
   useEffect(() => {
     try {
@@ -1131,6 +1579,28 @@ export function App() {
           onClearError={onClearError}
           onActivity={refreshMetrics}
         />
+      ) : view === "approvals" ? (
+        <ApprovalsView
+          key={token}
+          token={token}
+          role={role}
+          onError={onError}
+          onClearError={onClearError}
+          onActivity={refreshMetrics}
+          onOpenCase={openCase}
+        />
+      ) : view === "tickets" ? (
+        <TicketsView
+          key={token}
+          token={token}
+          role={role}
+          onError={onError}
+          onClearError={onClearError}
+          onActivity={refreshMetrics}
+          onOpenCase={openCase}
+        />
+      ) : view === "audit" ? (
+        <AuditView key={token} token={token} initialCaseId={caseId} onError={onError} />
       ) : (
         <Placeholder label={VIEWS.find((item) => item.id === view)?.label ?? view} />
       )}
