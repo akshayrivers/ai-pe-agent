@@ -34,7 +34,20 @@ The evening-calling case is classified as a feature when no correction is loaded
 
 ## Live
 
-`python -m evals.run --live` is implemented. It was not completed. Groq's daily token cap for `openai/gpt-oss-20b` on this key is 200,000 tokens and the manual sessions had used about 198,600. The runner will append this section with accuracy, turns, redundant-question rate, tokens, latency, and projected cost when the quota allows a full pass.
+Groq `openai/gpt-oss-20b` answered the first call of the session and then returned a daily token 429. The client switched to Gemini `gemini-3.5-flash-lite` for the rest of the process and recorded `provider=fallback`. `gemini-2.0-flash` and `gemini-2.5-flash` are 404 for this key. These runs used the manual driver, which posts the scenario replies and up to four continue messages. Production sandbox files were not modified.
 
-A manual live session on `openai/gpt-oss-20b` did classify the collection-dashboard complaint as a bug, ask for the expected total, and reproduce 2800.00 against an independent 1650.00. The first code patch failed the spec test. See `docs/known-limitations.md`.
+| case | status | type | calls | tokens in | tokens out | what happened |
+| --- | --- | --- | --- | --- | --- | --- |
+| scenario 1 | awaiting_approval | bug 0.95 | 21 | 32544 | 3232 | `collection_total` patch passed the spec. Engineer approval pending. |
+| scenario 2 | awaiting_approval | feature 0.9 | 29 | 36785 | 3435 | SQL baseline avg_wrapup=750.0, avg_ptp=11.0. PRD approval pending. Several PRD fields were left blank. |
+| scenario 3 | awaiting_approval | config_ops 0.95 | 20 | 28020 | 2795 | `read_config` matched the 19:00 rule. Admin `rule_change` pending. No patch. |
+| scenario 4 | awaiting_approval | feature 0.95 | 27 | 44946 | 4213 | Open conflict: gross with a separate reversals column versus net inline. Decision still unlocked. PM did not approve in this drive. |
+| scenario 5 | awaiting_approval | bug 0.99 | 21 | 33475 | 3058 | `business_date` now uses ZoneInfo. Spec: 4 passed. This is a real fix, not the two failed naive patches the mock script uses. |
+| unseen WhatsApp | awaiting_approval | config_ops 0.85 | 32 | 35719 | 3446 | Cited unapproved template and vendor 403 against kb_whatsapp. Admin rule change pending. |
+| unseen dialer | awaiting_approval | bug 0.95 | 21 | 32593 | 2480 | Log connect_ms=7920, queue 36. `diagnose_slowness` patch passed the dialer spec. |
+| unseen reports | awaiting_approval | config_ops 0.75 | 30 | 37591 | 3672 | After "do not add a download", recorded the finance conflict and a rule-change approval. |
+| unseen numbers | awaiting_approval | bug 0.98 | 22 | 38307 | 3415 | First `collection_total` patch failed, the second passed. |
 
+Before this diet, the same dashboard case on Groq was 46 calls, 117,912 input tokens, and 7,865 output tokens, and it did not reach a passing patch. The mock path for that case is now 19 calls, 23,791 in, 1,442 out. The live dashboard case above is 21 calls and 32,544 in.
+
+`python -m evals.run --live` started after those runs. Gemini then returned 429 `generate_content_free_tier_requests` limit 500, so case 6 never called the model. The five cases that did finish were scored from their databases. Strict pass, using the YAML checks, was 0/6. The harness posts the scripted replies and stops, so several cases were still `gathering` with no tool calls. Types stored before the cap: evening `config_ops`, scenario 1 `bug`, scenario 2 `feature`, scenario 3 `enhancement` (the YAML true label is `config_ops`), scenario 4 `feature`. Scenario 1 had reproduced the bug and failed one patch. The runner now sends up to two "please continue" messages on `--live` only. That change was not re-run, because both free quotas were already spent. Mock accuracy is unchanged: 0.833 before corrections, 1.000 after.
