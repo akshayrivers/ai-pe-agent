@@ -2,3 +2,7 @@
 2026-03-02T19:05:02+05:30 INFO dialer agent=A12 customer=C88 result=blocked reason=outside calling window 09:00-19:00
 2026-03-02T18:42:18+05:30 INFO dialer agent=A12 customer=C91 result=allowed
 2026-03-15T19:00:04+00:00 ERROR settlement posted_at=2026-03-15T19:00:00Z business_date=2026-03-15 tz_config=Asia/Kolkata expected_business_date=2026-03-16
+2026-03-10T09:12:04+05:30 ERROR whatsapp customer=C12 template=payment_reminder template_status=rejected result=dropped reason=template not approved
+2026-03-10T09:14:11+05:30 ERROR whatsapp customer=C88 template=payment_reminder template_status=approved vendor_code=403 result=failed reason=vendor 403
+2026-03-10T09:16:40+05:30 INFO whatsapp customer=C91 template=payment_reminder template_status=approved vendor_code=200 result=sent
+2026-03-02T11:02:33+05:30 WARN dialer agent=A12 connect_ms=7920 queue_depth=36 reason=per-customer lookup

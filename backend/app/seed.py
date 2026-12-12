@@ -107,6 +107,33 @@ KNOWLEDGE = [
             "inline and no separate reversals column."
         ),
     },
+    {
+        "id": "kb_whatsapp",
+        "kind": "doc",
+        "title": "WhatsApp payment reminders",
+        "owner": "ops",
+        "authority_rank": 20,
+        "effective_date": "2025-08-01",
+        "body": (
+            "Payment reminders are sent by collections_app.whatsapp using an approved template "
+            "named payment_reminder. If the template status is not approved, the send is dropped. "
+            "Vendor HTTP 403 means the provider rejected the message. This is not the dialer. "
+            "Check sandbox/logs/app.log for lines containing whatsapp."
+        ),
+    },
+    {
+        "id": "kb_dialer_speed",
+        "kind": "doc",
+        "title": "Dialer connect latency",
+        "owner": "engineering",
+        "authority_rank": 20,
+        "effective_date": "2025-10-01",
+        "body": (
+            "The dialer looks up each customer separately in diagnose_slowness. Connect time "
+            "grows with queue depth. A connect_ms above 2000 is a defect, not the calling window. "
+            "The calling window is a separate compliance rule."
+        ),
+    },
 ]
 
 
@@ -114,8 +141,8 @@ def seed_if_empty(session: Session) -> None:
     if session.get(User, "u_req") is None:
         for uid, name, email, role, token in USERS:
             session.add(User(id=uid, name=name, email=email, role=role, token=token))
-    if session.exec(select(KnowledgeItem).where(KnowledgeItem.id == "kb_trai_window")).first() is None:
-        now = utcnow()
-        for row in KNOWLEDGE:
+    now = utcnow()
+    for row in KNOWLEDGE:
+        if session.get(KnowledgeItem, row["id"]) is None:
             session.add(KnowledgeItem(created_at=now, updated_at=now, **row))
     session.commit()
