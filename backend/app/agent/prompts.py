@@ -23,7 +23,7 @@ Tools:
 - read_code {path}  paths under collections_app/, config.yaml, logs/app.log
 - read_config {}
 - reproduce_issue {check, as_of?}  check is dashboard_total, business_date, or calling_window
-- propose_patch {hypothesis, relative_path, old_snippet, new_snippet, rationale}  old_snippet must be copied exactly from read_code
+- propose_patch {hypothesis, relative_path, function_name, new_function, rationale}  new_function is the full function source. For a file under 150 lines, new_source may replace the whole file.
 - run_tests {}
 - create_pr_record {patch_id, summary}
 - request_approval {kind, target_id, summary}  kind is patch, prd, or rule_change
@@ -68,6 +68,65 @@ phrase_pre_signal is a cheap hint, not a verdict. Contradicts is true only when 
 """
 
 
+
+def _prompt_view(observation: dict) -> dict:
+    facts = observation.get("facts") or {}
+    compact_facts = {}
+    for key, fact in facts.items():
+        if isinstance(fact, dict):
+            value = fact.get("value")
+            status = fact.get("status") or "confirmed"
+            compact_facts[key] = value if status == "confirmed" else f"{value} [{status}]"
+        else:
+            compact_facts[key] = fact
+    trace = []
+    for item in (observation.get("tool_trace") or [])[-4:]:
+        trace.append({
+            "tool": item.get("tool"),
+            "ok": item.get("ok"),
+            "output": str(item.get("output") or "")[:900],
+        })
+    retrieval = observation.get("retrieval") or {}
+    hits = []
+    for hit in (retrieval.get("hits") or [])[:3]:
+        hits.append({
+            "id": hit.get("id"),
+            "title": hit.get("title"),
+            "kind": hit.get("kind"),
+            "excerpt": str(hit.get("excerpt") or "")[:120],
+        })
+    signals = observation.get("signals") or {}
+    return {
+        "case_status": observation.get("case_status"),
+        "facts": compact_facts,
+        "classification": observation.get("classification"),
+        "signals": {"priors": signals.get("priors") or {}},
+        "hits": hits,
+        "conflicts": (retrieval.get("conflicts") or observation.get("conflicts") or [])[:2],
+        "corrections": [
+            {"id": item.get("id"), "right_decision": item.get("right_decision"), "reason": str(item.get("reason") or "")[:100]}
+            for item in (observation.get("corrections") or [])[:2]
+        ],
+        "tool_trace": trace,
+        "tools_completed": observation.get("tools_completed") or [],
+        "failed_patches": observation.get("failed_patches"),
+        "questions_asked": observation.get("questions_asked"),
+        "user_texts": (observation.get("user_texts") or [])[-4:],
+        "latest_user_text": observation.get("latest_user_text"),
+        "assumptions": observation.get("assumptions") or [],
+        "prds": observation.get("prds") or [],
+        "patches": [
+            {"id": item.get("id"), "status": item.get("status"), "test_passed": item.get("test_passed"), "attempt": item.get("attempt")}
+            for item in (observation.get("patches") or [])[-2:]
+        ],
+        "suggested_slot": observation.get("suggested_slot"),
+        "candidate_slots": observation.get("candidate_slots"),
+        "challenge": observation.get("challenge"),
+        "phrase_pre_signal": observation.get("phrase_pre_signal"),
+        "locked_decisions": observation.get("locked_decisions"),
+    }
+
+
 def build_messages(purpose: str, observation: dict) -> list[dict]:
     system = {
         "tool_step": TOOL_SYSTEM,
@@ -76,7 +135,7 @@ def build_messages(purpose: str, observation: dict) -> list[dict]:
         "phrase_question": PHRASE_SYSTEM,
         "check_contradiction": CONTRADICTION_SYSTEM,
     }[purpose]
-    payload = json.dumps(observation, default=str)[:8000]
+    payload = json.dumps(_prompt_view(observation), default=str)[:4500]
     return [
         {"role": "system", "content": system},
         {"role": "user", "content": "OBSERVATION_JSON:\n" + payload},

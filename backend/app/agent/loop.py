@@ -278,7 +278,7 @@ def _tool_loop(session, case, user) -> None:
             output_obj={"ok": result.ok, "output": result.output[:4000]},
             latency_ms=tool_latency_ms,
         )
-        if tool != "ask_user":
+        if tool in {"reproduce_issue", "read_code", "read_logs", "read_config", "search_knowledge", "query_sandbox_db", "run_tests"}:
             texts = _user_texts(session, case.id)
             _save_classification(session, case, _classify(session, case, texts, texts[-1] if texts else "", ""))
         if result.user_message:
