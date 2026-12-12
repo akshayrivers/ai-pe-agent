@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 import tempfile
 from pathlib import Path
 
@@ -20,16 +21,43 @@ def main() -> None:
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--live", action="store_true", help="Run seed cases against LLM_MODE=live and append evals/results.md")
+    parser.add_argument("--provider", choices=["primary", "gemini"], default="primary")
+    parser.add_argument("--model", default="", help="Override LLM_MODEL. With --provider gemini this is the fallback model.")
+    parser.add_argument("--max-calls", type=int, default=0, help="Stop cleanly after this many model calls. 0 means no cap.")
+    parser.add_argument("--pace-seconds", type=float, default=0, help="Sleep this long before each live model call.")
+    parser.add_argument("--max-turns", type=int, default=6, help="Opening, replies, and continue messages, until a terminal status.")
     args = parser.parse_args()
     seed_cases = sorted(path for path in CASES.glob("*.yaml"))
     if args.live:
         os.environ["LLM_MODE"] = "live"
-        rows = []
-        for path in seed_cases:
-            case = yaml.safe_load(path.read_text())
-            rows.append(_execute(case, apply_correction=False))
-        _append_live(rows)
+        os.environ["EVAL_MAX_CALLS"] = str(max(0, args.max_calls))
+        os.environ["EVAL_PACE_SECONDS"] = str(max(0.0, args.pace_seconds))
+        os.environ["EVAL_MAX_TURNS"] = str(max(1, args.max_turns))
+        _use_provider(args.provider, args.model)
+        from app.llm import reset_eval_calls
+
+        reset_eval_calls()
+        rows: list[dict] = []
+        stopped = ""
+        try:
+            for path in seed_cases:
+                case = yaml.safe_load(path.read_text())
+                try:
+                    rows.append(_execute(case, apply_correction=False))
+                except Exception as exc:
+                    rows.append(_failed_row(case, exc))
+                    lowered = str(exc).lower()
+                    if any(token in lowered for token in ("429", "quota", "budget", "rate limit")):
+                        stopped = _scrub(str(exc))[:240]
+                        break
+                if args.pace_seconds > 0:
+                    time.sleep(args.pace_seconds)
+        finally:
+            if rows:
+                _append_live(rows, note=stopped)
         print(f"live cases {len(rows)} accuracy {_accuracy(rows):.3f}")
+        if stopped:
+            print("stopped early:", stopped)
         return
     os.environ["LLM_MODE"] = "mock"
     auto_cases = sorted((CASES / "auto").glob("*.yaml"))
@@ -112,9 +140,10 @@ def _execute(case: dict, apply_correction: bool) -> dict:
             response.raise_for_status()
             bundle = response.json()
         if live:
-            for _ in range(2):
-                if bundle["case"]["status"] in {"awaiting_approval", "escalated", "resolved", "in_progress"}:
-                    break
+            terminal = {"awaiting_approval", "escalated", "resolved", "in_progress"}
+            max_turns = int(os.environ.get("EVAL_MAX_TURNS") or "6")
+            turns = 1 + len(case.get("user_replies") or [])
+            while bundle["case"]["status"] not in terminal and turns < max_turns:
                 response = client.post(
                     f"/api/cases/{bundle['case']['id']}/messages",
                     headers={"X-User-Token": "requester-token"},
@@ -122,6 +151,7 @@ def _execute(case: dict, apply_correction: bool) -> dict:
                 )
                 response.raise_for_status()
                 bundle = response.json()
+                turns += 1
         case_id = bundle["case"]["id"]
         audit_rows = client.get("/api/audit", headers={"X-User-Token": "requester-token"}, params={"case_id": case_id}).json()
     after_hash = _hash(ROOT / sandbox_file) if sandbox_file else ""
@@ -247,7 +277,49 @@ def _write(before: list[dict], after: list[dict]) -> None:
     RESULTS.write_text(text)
 
 
-def _append_live(rows: list[dict]) -> None:
+def _use_provider(provider: str, model: str) -> None:
+    from app.config import load_dotenv_file
+
+    load_dotenv_file()
+    if provider == "gemini":
+        chosen = model or os.environ.get("LLM_FALLBACK_MODEL") or "gemini-3.5-flash-lite"
+        os.environ["LLM_BASE_URL"] = os.environ.get("LLM_FALLBACK_BASE_URL") or "https://generativelanguage.googleapis.com/v1beta/openai/"
+        os.environ["LLM_MODEL"] = chosen
+        os.environ["LLM_FAST_MODEL"] = chosen
+        if os.environ.get("LLM_FALLBACK_API_KEY"):
+            os.environ["LLM_API_KEY"] = os.environ["LLM_FALLBACK_API_KEY"]
+        return
+    if model:
+        os.environ["LLM_MODEL"] = model
+        os.environ["LLM_FAST_MODEL"] = model
+
+
+def _scrub(text: str) -> str:
+    import re
+
+    cleaned = re.sub(r"gsk_[A-Za-z0-9]+", "[redacted]", text or "")
+    return re.sub(r"AIza[0-9A-Za-z_\-]+", "[redacted]", cleaned)
+
+
+def _failed_row(case: dict, exc: Exception) -> dict:
+    return {
+        "id": case.get("id", "unknown"),
+        "predicted": "",
+        "true": case.get("true_classification", ""),
+        "pass": False,
+        "questions": 0,
+        "redundant": 0,
+        "tool_steps": 0,
+        "turns": 1 + len(case.get("user_replies") or []),
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "cost": 0.0,
+        "latency_ms": 0,
+        "error": _scrub(str(exc))[:240],
+    }
+
+
+def _append_live(rows: list[dict], note: str = "") -> None:
     def avg(key):
         return sum(row[key] for row in rows) / len(rows) if rows else 0
 
@@ -257,9 +329,10 @@ def _append_live(rows: list[dict]) -> None:
     header = [
         "## Live",
         "",
-        "Provider: configured live model (Groq openai/gpt-oss-20b, Gemini fallback on quota) via `LLM_MODE=live`. "
-        "The scripted mock is not used. Scripted user replies from the YAML cases are posted as the user. "
-        "Cost uses the API token counts and the same projected llama-3.3-70b rates.",
+        "Provider: configured live model via `LLM_MODE=live`. "
+        "Pass/fail uses the latest classification, not the first intake label. Scenario 3's expected label is `config_ops`. "
+        "The harness posts the YAML replies and then continues until the case is awaiting approval, escalated, resolved, or in progress, or `--max-turns` is hit. "
+        "429 responses honor Retry-After inside the client. `--max-calls` and a quota error stop the suite and still write this section.",
         "",
         f"Cases: {len(rows)}. Accuracy: {_accuracy(rows):.3f}.",
         "",
@@ -284,6 +357,8 @@ def _append_live(rows: list[dict]) -> None:
                 f"Averages: turns {avg('turns'):.2f}, redundant-question rate {rate:.3f}, "
                 f"projected cost ${avg('cost'):.6f}, latency {avg('latency_ms'):.1f} ms."
             ),
+            "",
+            (f"Stopped early: {note}" if note else ""),
             "",
         ]
     )
