@@ -48,9 +48,11 @@ There is no Render CLI in this environment. Deploy from the dashboard:
 
 1. Push `main` to GitHub `akshayrivers/ai-pe-agent`.
 2. In Render: New, Blueprint, connect that repo. Render reads `render.yaml`.
-3. Leave `LLM_MODE=mock` for a demo with no key. For a live model, set `LLM_MODE=live` and paste `LLM_API_KEY`. The fallback key is optional.
+3. Leave `LLM_MODE=mock` for a demo with no key. For a live model, set `LLM_MODE=live` and paste `LLM_API_KEY`. The fallback key is optional. If Groq returns `model_not_found` for `llama-3.3-70b-versatile`, set `LLM_MODEL` to a current model such as `openai/gpt-oss-20b`.
 4. Deploy. `GET /api/health` returns `{"ok": true}`. In the UI, choose Riya Sen. The role switcher sends `requester-token`.
 5. Free instances sleep. The first request after idle can take about a minute. SQLite lives on the instance disk and is wiped on a new deploy.
+
+The process listens on Render's `PORT`, or 8000 when `PORT` is unset. It runs as non-root user `app` and seeds the app database and the sandbox database on boot.
 
 Local image check:
 

@@ -14,12 +14,12 @@ Multi-stage.
 
 1. `node:24-bookworm` as `webbuild`. Workdir `/src/frontend`. Copy `frontend/package.json` and `frontend/package-lock.json`. `npm ci`. Copy the rest of `frontend/`. `npm run build`.
 2. `python:3.12-slim`. Workdir `/app`. Copy `backend/requirements.txt` and `pip install --no-cache-dir -r requirements.txt`. Copy `backend`, `sandbox`, `evals`, `docs`. Copy the dist from the web stage to `/app/frontend/dist`.
-3. `ENV PYTHONPATH=/app/backend`, `LLM_MODE=mock`, `PYTHONUNBUFFERED=1`. `EXPOSE 8000`.
-4. `CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]`.
+3. `ENV PYTHONPATH=/app/backend`, `LLM_MODE=mock`, `PYTHONUNBUFFERED=1`. `EXPOSE 8000`. Copy `/usr/share/zoneinfo` from the node stage so `zoneinfo` can resolve `Asia/Kolkata` inside `python:3.12-slim` without an apt install. Run as non-root user `app`. That user owns `/app/data`, `/app/sandbox/data`, and `/app/evals/cases/auto`.
+4. `CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]`. Render sets `PORT`. A local run with no `PORT` stays on 8000. `exec` makes uvicorn pid 1.
 
 The process working directory is `/app`, so the default sqlite file is `/app/data/app.db`. `init_db` creates the `data` directory.
 
-Seed-on-boot: `init_db` inside the FastAPI lifespan, which also starts the follow-up task.
+Seed-on-boot: `init_db` inside the FastAPI lifespan, which also starts the follow-up task. `pytest` comes from `backend/requirements.txt`. The sandbox is `/app/sandbox` (`SANDBOX_ROOT`). `run_tests` copies that tree to a temp dir and runs `python -m pytest` there. `.dockerignore` keeps host `node_modules`, `.venv`, `.env`, and `*.db` out of the build context so the sandbox database is created from `seed.sql` on boot.
 
 ## render.yaml
 
