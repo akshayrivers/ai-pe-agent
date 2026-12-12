@@ -73,6 +73,8 @@ export interface Classification {
   rationale: string;
   evidence_refs_json: string | string[];
   alternatives_json: string | Record<string, number>;
+  evidence_refs?: string[];
+  alternatives?: Record<string, number>;
   would_change_if: string;
   source: string;
   superseded_by: string;
@@ -108,6 +110,7 @@ export interface PrdVersion {
   prd_id: string;
   version: number;
   content_json: string | Record<string, unknown>;
+  content?: Record<string, unknown>;
   created_at: string;
 }
 
@@ -154,11 +157,11 @@ export interface Approval {
   status: string;
   required_role: string;
   summary: string;
-  requested_by: string;
-  decided_by: string;
-  comment: string;
+  requested_by?: string;
+  decided_by?: string;
+  comment?: string;
   created_at: string;
-  decided_at: string | null;
+  decided_at?: string | null;
 }
 
 export interface Patch {
@@ -190,6 +193,7 @@ export interface PrRecord {
 
 export interface CaseBundle {
   case: CaseRecord;
+  signals?: Signals;
   messages: ChatMessage[];
   facts: CaseFact[];
   classifications: Classification[];
@@ -398,6 +402,7 @@ function normalizeBundle(raw: CaseBundle | null): CaseBundle {
     !!latest && typeof latest === "object" && typeof latest.type === "string" && latest.type.length > 0;
   return {
     case: raw.case,
+    signals: raw.signals,
     messages: Array.isArray(raw.messages) ? raw.messages : [],
     facts: Array.isArray(raw.facts) ? raw.facts : [],
     classifications: Array.isArray(raw.classifications) ? raw.classifications : [],

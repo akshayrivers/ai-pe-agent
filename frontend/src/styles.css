@@ -612,11 +612,100 @@ code {
 }
 
 .note {
-  margin: 0 0 12px;
-  padding: 8px 12px;
+  margin: 0;
+  padding: 8px 20px;
   background: #e7f3ef;
   color: var(--accent);
+}
+
+.ghost {
+  border: 1px solid var(--line);
+  background: var(--card);
   border-radius: 6px;
+  padding: 6px 10px;
+}
+
+.badge {
+  display: inline-block;
+  min-width: 1.2em;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fffdf8;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.view-btn[aria-current="page"] .badge {
+  background: #fffdf8;
+  color: var(--accent);
+}
+
+.note-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 760px;
+}
+
+.note-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.note-item.read {
+  border-left-color: var(--line);
+  color: var(--muted);
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+  max-width: 880px;
+}
+
+.metric {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.metric > span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.metric strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-wide {
+  grid-column: 1 / -1;
+}
+
+.metric .empty {
+  margin: 8px 0 0;
 }
 
 .board {

@@ -22,6 +22,7 @@ import {
   type Conflict,
   type Decision,
   type Metrics,
+  type NotificationItem,
   type Patch,
   type PrdVersion,
   type Signals,
@@ -268,7 +269,7 @@ function DecideForm({
 }
 
 function ClassificationCard({ row }: { row: Classification }) {
-  const evidence = stringList(row.evidence_refs_json);
+  const evidence = stringList(row.evidence_refs ?? row.evidence_refs_json);
   return (
     <article className="stack-card">
       <div className="card-head">
@@ -281,7 +282,7 @@ function ClassificationCard({ row }: { row: Classification }) {
       <p>{row.rationale || "No rationale recorded."}</p>
       <p className="muted">Would change if: {row.would_change_if || "not recorded"}</p>
       <h4>Alternatives</h4>
-      <Alternatives raw={row.alternatives_json} />
+      <Alternatives raw={row.alternatives ?? row.alternatives_json} />
       <h4>Evidence</h4>
       {evidence.length ? (
         <ul className="plain">
@@ -355,8 +356,18 @@ function SignalsBlock({ raw }: { raw: unknown }) {
   );
 }
 
+function versionContent(version: PrdVersion): Record<string, unknown> {
+  if (version.content && typeof version.content === "object") return version.content;
+  return parseJson<Record<string, unknown>>(version.content_json, {});
+}
+
+function signalsSource(bundle: CaseBundle): unknown {
+  if (bundle.signals && Object.keys(bundle.signals).length > 0) return bundle.signals;
+  return bundle.case.last_signals_json;
+}
+
 function PrdVersionBlock({ version }: { version: PrdVersion }) {
-  const content = parseJson<Record<string, unknown>>(version.content_json, {});
+  const content = versionContent(version);
   const known = new Set(PRD_FIELDS.map((field) => field.key));
   const extras = Object.keys(content).filter((key) => key !== "decisions" && !known.has(key));
   return (
@@ -613,7 +624,7 @@ function CaseInspector({
       </Section>
 
       <Section title="Signals">
-        <SignalsBlock raw={bundle.case.last_signals_json} />
+        <SignalsBlock raw={signalsSource(bundle)} />
       </Section>
 
       <Section title="Facts">
@@ -1447,10 +1458,174 @@ function AuditView({
   );
 }
 
-function Placeholder({ label }: { label: string }) {
+function NotificationsView({
+  token,
+  onError,
+  onOpenCase,
+  onChanged,
+}: {
+  token: string;
+  onError: (error: unknown) => void;
+  onOpenCase: (id: string) => void;
+  onChanged: () => void;
+}) {
+  const [rows, setRows] = useState<NotificationItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setFailed(false);
+    api
+      .notifications(token)
+      .then((next) => {
+        if (!cancelled) setRows(next);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setFailed(true);
+          setRows([]);
+          onError(error);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, onError]);
+
+  async function open(item: NotificationItem) {
+    setBusyId(item.id);
+    try {
+      if (!item.read) await api.markNotificationRead(token, item.id);
+      onChanged();
+      if (item.case_id) onOpenCase(item.case_id);
+      else setRows((current) => current.map((row) => (row.id === item.id ? { ...row, read: true } : row)));
+    } catch (error) {
+      onError(error);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
-    <div className="stage">
-      <p className="empty">The {label} view is not built yet.</p>
+    <div className="page">
+      <h2>Notifications</h2>
+      {loading ? <Empty>Loading notifications.</Empty> : null}
+      {!loading && !failed && rows.length === 0 ? <Empty>No notifications.</Empty> : null}
+      <ul className="note-list">
+        {rows.map((item) => (
+          <li key={item.id}>
+            <button
+              type="button"
+              className={item.read ? "note-item read" : "note-item"}
+              disabled={busyId === item.id}
+              onClick={() => void open(item)}
+            >
+              <span className="pill">{item.kind}</span>
+              <span>{item.message}</span>
+              <span className="muted">
+                {formatWhen(item.created_at)} · {item.read ? "read" : "unread"}
+                {item.case_id ? ` · ${item.case_id}` : ""}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function MetricsView({ token, onError }: { token: string; onError: (error: unknown) => void }) {
+  const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setFailed(false);
+    api
+      .metrics(token)
+      .then((next) => {
+        if (!cancelled) setMetrics(next);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setFailed(true);
+          setMetrics(null);
+          onError(error);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, onError]);
+
+  const statusRows = metrics ? Object.entries(metrics.by_status) : [];
+
+  return (
+    <div className="page">
+      <h2>Metrics</h2>
+      {loading ? <Empty>Loading metrics.</Empty> : null}
+      {metrics && !failed ? (
+        <div className="metrics-grid">
+          <article className="metric">
+            <span>Cases</span>
+            <strong>{metrics.cases_total}</strong>
+          </article>
+          <article className="metric">
+            <span>LLM calls</span>
+            <strong>{metrics.llm_calls}</strong>
+          </article>
+          <article className="metric">
+            <span>Tokens in</span>
+            <strong>{metrics.tokens_in.toLocaleString()}</strong>
+          </article>
+          <article className="metric">
+            <span>Tokens out</span>
+            <strong>{metrics.tokens_out.toLocaleString()}</strong>
+          </article>
+          <article className="metric">
+            <span>Projected cost</span>
+            <strong>{formatUsd(metrics.cost_usd)}</strong>
+          </article>
+          <article className="metric">
+            <span>Average latency</span>
+            <strong>{metrics.avg_latency_ms} ms</strong>
+          </article>
+          <article className="metric">
+            <span>Tool calls</span>
+            <strong>{metrics.tool_calls}</strong>
+          </article>
+          <article className="metric">
+            <span>Approvals pending</span>
+            <strong>{metrics.approvals_pending}</strong>
+          </article>
+          <article className="metric metric-wide">
+            <span>Cases by status</span>
+            {statusRows.length ? (
+              <ul className="alts">
+                {statusRows.map(([status, count]) => (
+                  <li key={status}>
+                    <span>{status.replaceAll("_", " ")}</span>
+                    <span className="num">{count}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Empty>No cases by status.</Empty>
+            )}
+          </article>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1462,6 +1637,10 @@ export function App() {
   const [whoami, setWhoami] = useState<Whoami | null>(null);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
+  const [tickNote, setTickNote] = useState("");
+  const [ticking, setTicking] = useState(false);
+  const [unread, setUnread] = useState(0);
+  const [notesReload, setNotesReload] = useState(0);
   const seeded = USERS.find((user) => user.token === token) ?? USERS[0];
   const role = whoami?.role ?? seeded.role;
   const name = whoami?.name ?? seeded.name;
@@ -1485,6 +1664,7 @@ export function App() {
     }
     setCaseId(null);
     setBanner(null);
+    setTickNote("");
   }, [token]);
 
   useEffect(() => {
@@ -1518,6 +1698,37 @@ export function App() {
     refreshMetrics();
   }, [refreshMetrics]);
 
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .notifications(token)
+      .then((rows) => {
+        if (!cancelled) setUnread(rows.filter((row) => !row.read).length);
+      })
+      .catch(() => {
+        if (!cancelled) setUnread(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, notesReload]);
+
+  async function tickFollowups() {
+    setTicking(true);
+    setBanner(null);
+    try {
+      const result = await api.tickFollowups(token, 0);
+      setTickNote(
+        `Follow-up scan: ${result.notifications_created} notifications, ${result.reopened} reopened, ${result.confirmations} confirmations.`,
+      );
+      setNotesReload((value) => value + 1);
+    } catch (error) {
+      setBanner(errorDetail(error));
+    } finally {
+      setTicking(false);
+    }
+  }
+
   return (
     <div className="app">
       <header className="topbar">
@@ -1534,6 +1745,11 @@ export function App() {
               {(metrics.tokens_in + metrics.tokens_out).toLocaleString()} tokens
               <span>{formatUsd(metrics.cost_usd)}</span>
             </p>
+          ) : null}
+          {whoami && isStaff(whoami.role) ? (
+            <button type="button" className="ghost" disabled={ticking} onClick={() => void tickFollowups()}>
+              {ticking ? "Scanning" : "Run follow-ups"}
+            </button>
           ) : null}
           <label className="role-switch">
             Role
@@ -1557,6 +1773,7 @@ export function App() {
             onClick={() => setView(item.id)}
           >
             {item.label}
+            {item.id === "notifications" && unread > 0 ? <span className="badge">{unread}</span> : null}
           </button>
         ))}
       </nav>
@@ -1568,6 +1785,7 @@ export function App() {
           </button>
         </p>
       ) : null}
+      {tickNote ? <p className="note">{tickNote}</p> : null}
       {view === "cases" ? (
         <CasesView
           key={token}
@@ -1601,8 +1819,16 @@ export function App() {
         />
       ) : view === "audit" ? (
         <AuditView key={token} token={token} initialCaseId={caseId} onError={onError} />
+      ) : view === "notifications" ? (
+        <NotificationsView
+          key={`${token}-${notesReload}`}
+          token={token}
+          onError={onError}
+          onOpenCase={openCase}
+          onChanged={() => setNotesReload((value) => value + 1)}
+        />
       ) : (
-        <Placeholder label={VIEWS.find((item) => item.id === view)?.label ?? view} />
+        <MetricsView key={token} token={token} onError={onError} />
       )}
     </div>
   );
