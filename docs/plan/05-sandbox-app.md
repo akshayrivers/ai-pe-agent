@@ -47,7 +47,7 @@ SQL groups `transactions` left joined to `payment_allocations` for `txn_type IN 
 
 It adds allocation amounts on top of the transaction amount and it does not skip `status == "reversed"`. Return `round(total, 2)`.
 
-The correct replacement used by the scenario 1 mock (this is the only allowed `new_snippet` for that scenario):
+The scenario 1 mock replaces the whole `collection_total` function. The body must skip reversed rows and add `amount` only. The old snippet form was:
 
 ```python
         if row["status"] == "reversed":

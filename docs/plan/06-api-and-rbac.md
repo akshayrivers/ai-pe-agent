@@ -66,7 +66,7 @@ Auth and visibility. Bundle:
 }
 ```
 
-Datetimes as ISO strings. The bundle also includes `signals`, the parsed object from `case.last_signals_json`. Classification rows include parsed `evidence_refs` and `alternatives` in addition to the stored JSON strings. Each PRD version includes parsed `content` in addition to `content_json`. Patches include `old_snippet` and `new_snippet` so a later test run can reapply the change to a temp copy.
+Datetimes as ISO strings. The bundle also includes `signals`, the parsed object from `case.last_signals_json`. Classification rows include parsed `evidence_refs` and `alternatives` in addition to the stored JSON strings. Each PRD version includes parsed `content` in addition to `content_json`. Patches include `function_name` plus `new_snippet` (the replacement function, or the whole file when `function_name` is `__file__`) so a later test run can reapply the change to a temp copy. `diff_text` is the unified diff.
 
 ### POST /api/cases/{id}/messages
 

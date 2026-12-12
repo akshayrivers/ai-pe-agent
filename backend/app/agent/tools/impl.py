@@ -14,6 +14,7 @@ from pathlib import Path
 import yaml
 from sqlmodel import select
 
+from app.agent.patching import PatchApplyError, apply_patch
 from app.agent.policy_rules import prereq_error
 from app.agent.reproduce import business_date_check, calling_window_check, dashboard_check
 from app.agent.state import transition
@@ -185,7 +186,7 @@ def tool_read_logs(ctx, args):
 
     _maybe_investigate(ctx)
     pattern = str(args.get("pattern") or "")
-    limit = min(int(args.get("limit") or 80), 200)
+    limit = min(int(args.get("limit") or 30), 40)
     lines = (SANDBOX_ROOT / "logs" / "app.log").read_text().splitlines()
     if pattern:
         lines = [line for line in lines if pattern.lower() in line.lower()]
@@ -198,7 +199,7 @@ def tool_read_code(ctx, args):
     _maybe_investigate(ctx)
     relative = str(args.get("path") or "")
     path = _safe_sandbox_path(relative)
-    lines = path.read_text().splitlines()[:400]
+    lines = path.read_text().splitlines()[:100]
     numbered = "\n".join(f"{index + 1:4d}|{line}" for index, line in enumerate(lines))
     return ToolResult(output=numbered)
 
@@ -242,17 +243,6 @@ def tool_set_fact(ctx, args):
 
 
 
-def _locate_snippet(original: str, old: str) -> str | None:
-    if old and original.count(old) == 1:
-        return old
-    stripped = old.strip()
-    if stripped and "\n" not in stripped:
-        hits = [line for line in original.splitlines(keepends=True) if line.strip() == stripped]
-        if len(hits) == 1:
-            return hits[0]
-    return None
-
-
 def tool_propose_patch(ctx, args):
     from app.agent.tools.registry import ToolResult
 
@@ -262,20 +252,14 @@ def tool_propose_patch(ctx, args):
     relative = str(args.get("relative_path") or "")
     path = _safe_sandbox_path(relative)
     original = path.read_text()
-    old = str(args.get("old_snippet") or "")
-    new = str(args.get("new_snippet") or "")
-    located = _locate_snippet(original, old)
-    if located is None:
-        return ToolResult(
-            output="snippet matched 0 times. Copy one unique line from read_code, including its spaces.",
-            ok=False,
-        )
-    replacement = new
-    if located != old and located.endswith("\n") and not replacement.endswith("\n"):
-        replacement += "\n"
-    updated = original.replace(located, replacement, 1)
-    old = located
-    new = replacement
+    function_name = str(args.get("function_name") or "").strip()
+    new_function = str(args.get("new_function") or args.get("new_snippet") or "")
+    new_source = str(args.get("new_source") or "")
+    try:
+        updated = apply_patch(original, function_name=function_name, new_function=new_function, new_source=new_source)
+    except PatchApplyError as exc:
+        return ToolResult(output=str(exc), ok=False)
+    stored_name = function_name or "__file__"
     diff = "".join(
         difflib.unified_diff(
             original.splitlines(keepends=True),
@@ -291,8 +275,9 @@ def tool_propose_patch(ctx, args):
         attempt=len(previous) + 1,
         hypothesis=str(args.get("hypothesis") or ""),
         relative_path=relative,
-        old_snippet=old,
-        new_snippet=new,
+        function_name=stored_name,
+        old_snippet=original if stored_name == "__file__" else "",
+        new_snippet=updated if stored_name == "__file__" else (new_function or new_source),
         diff_text=diff,
         status="proposed",
     )
@@ -324,9 +309,14 @@ def tool_run_tests(ctx, args):
         shutil.copytree(SANDBOX_ROOT, dest, ignore=shutil.ignore_patterns("__pycache__", "*.db", "*.pyc"))
         target = dest / patch.relative_path
         original = target.read_text()
-        if original.count(patch.old_snippet) != 1:
-            return ToolResult(output="snippet did not match the temp copy", ok=False)
-        target.write_text(original.replace(patch.old_snippet, patch.new_snippet, 1))
+        try:
+            if patch.function_name == "__file__":
+                updated = patch.new_snippet
+            else:
+                updated = apply_patch(original, function_name=patch.function_name, new_function=patch.new_snippet)
+        except PatchApplyError as exc:
+            return ToolResult(output=f"could not reapply patch: {exc}", ok=False)
+        target.write_text(updated)
         (dest / "pytest.ini").write_text("[pytest]\naddopts =\n")
         env = os.environ.copy()
         env["PYTHONPATH"] = str(dest)

@@ -9,23 +9,44 @@ from app.llm import LLMResult
 
 TYPES = ["bug", "feature", "enhancement", "config_ops", "duplicate"]
 
-DASH_OLD = "        total += amount + allocated"
-DASH_NEW = "        if row[\"status\"] == \"reversed\":\n            continue\n        total += amount"
-TZ_OLD = (
-    "    if posted_at.tzinfo is not None:\n"
-    "        posted_at = posted_at.replace(tzinfo=None)\n"
-    "    return posted_at.date()"
-)
-TZ_PLUS_5 = (
-    "    if posted_at.tzinfo is not None:\n"
-    "        posted_at = posted_at.replace(tzinfo=None)\n"
-    "    return (posted_at + timedelta(hours=5)).date()"
-)
-TZ_PLUS_530 = (
-    "    if posted_at.tzinfo is not None:\n"
-    "        posted_at = posted_at.replace(tzinfo=None)\n"
-    "    return (posted_at + timedelta(hours=5, minutes=30)).date()"
-)
+DASH_FIXED = '''
+def collection_total(conn: sqlite3.Connection, as_of_date: str) -> float:
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute(
+        """
+        SELECT t.id AS id,
+               t.amount AS amount,
+               t.status AS status,
+               COALESCE(SUM(a.amount), 0) AS allocated
+        FROM transactions t
+        LEFT JOIN payment_allocations a ON a.transaction_id = t.id
+        WHERE t.txn_date <= ?
+          AND t.txn_type IN ('payment', 'partial_payment')
+        GROUP BY t.id
+        """,
+        (as_of_date,),
+    ).fetchall()
+    total = 0.0
+    for row in rows:
+        if row["status"] == "reversed":
+            continue
+        total += float(row["amount"])
+    return round(total, 2)
+'''.strip() + '\n'
+
+TZ_PLUS_5_FN = '''
+def business_date(posted_at: datetime, tz_name: str = "Asia/Kolkata") -> date:
+    if posted_at.tzinfo is not None:
+        posted_at = posted_at.replace(tzinfo=None)
+    return (posted_at + timedelta(hours=5)).date()
+'''.strip() + '\n'
+
+TZ_PLUS_530_FN = '''
+def business_date(posted_at: datetime, tz_name: str = "Asia/Kolkata") -> date:
+    if posted_at.tzinfo is not None:
+        posted_at = posted_at.replace(tzinfo=None)
+    return (posted_at + timedelta(hours=5, minutes=30)).date()
+'''.strip() + '\n'
 
 QUESTIONS = {
     "expected_behavior": "What number or behaviour did you expect to see, and where?",
@@ -428,8 +449,8 @@ def _plan(scenario: str, observation: dict) -> list[dict]:
                 "arguments": {
                     "hypothesis": "Allocations are added on top of the payment and reversed rows are included.",
                     "relative_path": "collections_app/dashboard.py",
-                    "old_snippet": DASH_OLD,
-                    "new_snippet": DASH_NEW,
+                    "function_name": "collection_total",
+                    "new_function": DASH_FIXED,
                     "rationale": "Count each non-reversed payment once.",
                 },
             },
@@ -491,8 +512,8 @@ def _plan(scenario: str, observation: dict) -> list[dict]:
                 "arguments": {
                     "hypothesis": "IST is five hours ahead of UTC, so add five hours before taking the date.",
                     "relative_path": "collections_app/settlement.py",
-                    "old_snippet": TZ_OLD,
-                    "new_snippet": TZ_PLUS_5,
+                    "function_name": "business_date",
+                    "new_function": TZ_PLUS_5_FN,
                     "rationale": "Naive five-hour offset.",
                 },
             },
@@ -502,8 +523,8 @@ def _plan(scenario: str, observation: dict) -> list[dict]:
                 "arguments": {
                     "hypothesis": "The India offset is 5 hours 30 minutes for every timestamp, ignoring tz_name.",
                     "relative_path": "collections_app/settlement.py",
-                    "old_snippet": TZ_OLD,
-                    "new_snippet": TZ_PLUS_530,
+                    "function_name": "business_date",
+                    "new_function": TZ_PLUS_530_FN,
                     "rationale": "Hardcoded IST offset.",
                 },
             },

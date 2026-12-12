@@ -158,17 +158,17 @@ Output is a single text block containing `verdict=mismatch` or `verdict=matches_
 {
   "hypothesis": "str",
   "relative_path": "collections_app/dashboard.py",
-  "old_snippet": "exact unique substring",
-  "new_snippet": "replacement",
+  "function_name": "collection_total",
+  "new_function": "def collection_total(...):\n    ...",
   "rationale": "str"
 }
 ```
 
-Read the file from the real sandbox, require `old_snippet` count == 1, build a unified diff with `difflib`, store a `patches` row. Do not write the file.
+Read the file from the real sandbox. Locate `function_name` with `ast` (including decorators) and replace that line range with `new_function`. If the function is missing and the file is under 150 lines, `new_source` replaces the whole file. Build a unified diff with `difflib` and store it on the patch row. Do not write the real sandbox file. `run_tests` reapplies the stored function onto a fresh temp copy of the original file.
 
 ### run_tests
 
-`{"patch_id": "optional"}`. Default the latest patch. `copytree` sandbox to a temp directory excluding `__pycache__` and `*.db`. Apply the diff by the same snippet replace on the copy. Run:
+`{"patch_id": "optional"}`. Default the latest patch. `copytree` sandbox to a temp directory excluding `__pycache__` and `*.db`. Reapply the stored function (or the whole file when `function_name` is `__file__`) onto the temp copy. Run:
 
 ```bash
 python -m pytest -q -p no:cacheprovider tests/spec/<mapped>
@@ -270,11 +270,11 @@ Classification behaviour:
 
 Tool order the mock emits (it still goes through validation; do not call the tools directly from the policy):
 
-- `s1`: `search_knowledge`, `reproduce_issue` check `dashboard_total` as_of `2026-03-31`, `read_logs` pattern `dashboard`, `read_code` path `collections_app/dashboard.py`, `propose_patch` with the snippet pair in doc 05, `run_tests`, `create_pr_record`, `request_approval` kind `patch`, `ask_user` with a short evidence summary.
+- `s1`: `search_knowledge`, `reproduce_issue` check `dashboard_total` as_of `2026-03-31`, `read_logs` pattern `dashboard`, `read_code` path `collections_app/dashboard.py`, `propose_patch` replacing `collection_total` (doc 05), `run_tests`, `create_pr_record`, `request_approval` kind `patch`, `ask_user` with a short evidence summary.
 - `s2`: `search_knowledge` query `agent productivity wrap-up`, `query_sandbox_db` with the average SQL in doc 05, `draft_prd` whose `baseline.value` contains the tool output and whose `alternatives.value` names wrap-up reduction and rejects more dials, `request_approval` kind `prd`, `ask_user`. If the latest user text contains `create the engineering tickets` and a PRD is approved: `create_tickets` with two tickets that each have acceptance criteria mentioning PTP, then `ask_user`.
 - `s3`: `search_knowledge` query `calling window TRAI compliance`, `read_config`, `read_logs` pattern `dialer`, `read_code` path `collections_app/dialer.py`, `reproduce_issue` check `calling_window`, `request_approval` kind `rule_change`, `ask_user` explaining it is compliance and that a code patch was not made.
 - `s4`: `search_knowledge` query `CSV export gross net reversals`, `read_code` path `collections_app/reports.py`, `draft_prd` with decision key `export_basis`, value `gross_separate`, tag `confirmed`, locked false, `request_approval` kind `prd`, `ask_user`. The finance contradiction is handled in the loop before the tool loop (doc 12), so the mock does not overwrite the PRD.
-- `s5`: `search_knowledge`, `reproduce_issue` check `business_date`, `read_logs` pattern `settlement`, `read_code` `collections_app/settlement.py`, `propose_patch` naive plus-5-hours snippet from doc 05, `run_tests`, `propose_patch` naive plus-5-hours-30 snippet from doc 05, `run_tests`, `escalate`.
+- `s5`: `search_knowledge`, `reproduce_issue` check `business_date`, `read_logs` pattern `settlement`, `read_code` `collections_app/settlement.py`, `propose_patch` replacing `business_date` with a naive plus-5-hours function, `run_tests`, `propose_patch` replacing `business_date` with a naive plus-5:30 function, `run_tests`, `escalate`.
 - `evening_add` without correction: `draft_prd` (feature), `request_approval` kind `prd`, `ask_user`.
 - `evening_add` with correction: same tool order as `s3` (rule change, no patch).
 - `generic`: `ask_user` stating which assumptions were recorded and that nothing was changed.

@@ -10,7 +10,7 @@ With `response_format=json_object`, gpt-oss sometimes emits a native tool call a
 
 ## What the live model actually did
 
-On "The collection dashboard is showing incorrect numbers" the model asked what total the dashboard should show. After the reply (expected 1650, shown 2800, all loans, as of 2026-03-31) it classified the case as a bug (about 0.9) and cited the 2024 double-count write-up without closing it as a duplicate. `reproduce_issue` returned dashboard 2800 versus an independent sum of 1650. It read `dashboard.py` and the dashboard log line. The first patch removed the allocation add but left reversed rows in the total, and the spec test failed. A later rewrite of the SQL did not match the file text exactly, so the patch was refused. It also tried to request engineer approval before tests passed; that is now rejected until `run_tests` passes.
+On "The collection dashboard is showing incorrect numbers" the model asked what total the dashboard should show. After the reply (expected 1650, shown 2800, all loans, as of 2026-03-31) it classified the case as a bug (about 0.9) and cited the 2024 double-count write-up without closing it as a duplicate. `reproduce_issue` returned dashboard 2800 versus an independent sum of 1650. It read `dashboard.py` and the dashboard log line. The first patch removed the allocation add but left reversed rows in the total, and the spec test failed. A later rewrite of the SQL did not match the file text exactly, so the snippet apply was refused. Patches now replace the whole function by AST line range instead of an exact snippet. It also tried to request engineer approval before tests passed; that is now rejected until `run_tests` passes.
 
 A vague fact such as module `dashboard` is replaced, not challenged, when the next value contains it (`collections dashboard`). A short confirmed fact (three tokens or fewer) is treated as a refinement when a longer value arrives. Real conflicts on locked decisions go through an LLM check. The phrase list is only a pre-signal in that prompt. The mock still treats a positive pre-signal as a contradiction so the scripted scenario 4 test stays stable.
 
@@ -48,6 +48,6 @@ An earlier attempt to start Docker Desktop exited before the socket existed (`mo
 
 - A recorded demo video. The assignment asks for one. Record it from the UI.
 - WhatsApp, a real dialer, or a production collections database. The sandbox is the only system the tools can see.
-- Multi-step patch hunks that are not a single unique snippet replace.
+- A patch that changes two functions, or a file of 150 lines or more without a named function. The apply path replaces one function, or the whole file when it is shorter than 150 lines.
 - Automatic resolution of an open stakeholder conflict. A human has to decide. `update_prd` stays blocked while a conflict is open.
 - The spec tests under `sandbox/tests/spec` fail if you run them against the real tree. That is the planted state, not a regression in the agent.

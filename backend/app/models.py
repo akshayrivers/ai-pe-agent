@@ -161,6 +161,7 @@ class Patch(SQLModel, table=True):
     attempt: int
     hypothesis: str
     relative_path: str
+    function_name: str = ""
     old_snippet: str = ""
     new_snippet: str = ""
     diff_text: str = ""
