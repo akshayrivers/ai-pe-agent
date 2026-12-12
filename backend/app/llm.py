@@ -16,6 +16,7 @@ class LLMResult:
     latency_ms: int
     model: str
     provider: str
+    fallback_reason: str = ""
 
 
 def scrub(text: str) -> str:
@@ -58,7 +59,7 @@ class LLMClient:
             return result
         else:
             model = _model_for(purpose)
-            text, tokens_in, tokens_out, provider = self._live(messages, model)
+            text, tokens_in, tokens_out, provider = self._live(messages, model, _max_tokens(purpose))
         if purpose in {"extract_facts", "phrase_question", "classify", "check_contradiction", "tool_step"}:
             try:
                 parse_json(text)
@@ -74,11 +75,11 @@ class LLMClient:
                 if self.primary is not None:
                     text, tin2, tout2, provider = self._from_transport(repair)
                 else:
-                    text, tin2, tout2, provider = self._live(repair, model)
+                    text, tin2, tout2, provider = self._live(repair, model, _max_tokens(purpose))
                 tokens_in += tin2
                 tokens_out += tout2
         latency_ms = int((time.perf_counter() - started) * 1000)
-        return LLMResult(text, tokens_in, tokens_out, latency_ms, model, provider)
+        return LLMResult(text, tokens_in, tokens_out, latency_ms, model, provider, getattr(self, "_fallback_reason", ""))
 
     def _from_transport(self, messages: list[dict]) -> tuple[str, int, int, str]:
         try:
@@ -90,7 +91,7 @@ class LLMClient:
             text, tokens_in, tokens_out = self._retry(self.fallback, messages)
             return text, tokens_in, tokens_out, "fallback"
 
-    def _retry(self, fn, messages: list[dict]) -> tuple[str, int, int]:
+    def _retry(self, fn, messages: list[dict], *, raise_quota: bool = False) -> tuple[str, int, int]:
         delay = 0.5
         last: Exception | None = None
         for attempt in range(5):
@@ -99,6 +100,8 @@ class LLMClient:
             except Exception as exc:
                 last = exc
                 status = getattr(exc, "status_code", None)
+                if raise_quota and _is_quota_error(exc):
+                    raise
                 if status is not None and status < 500 and status != 429:
                     raise
                 if attempt == 4:
@@ -108,27 +111,82 @@ class LLMClient:
         assert last is not None
         raise last
 
-    def _live(self, messages: list[dict], model: str) -> tuple[str, int, int, str]:
+    def _live(self, messages: list[dict], model: str, max_tokens: int) -> tuple[str, int, int, str]:
         settings = get_settings()
-        try:
+        self._fallback_reason = ""
+
+        def call(base_url: str, api_key: str, model_name: str):
+            return _openai_complete(base_url, api_key, model_name, messages, max_tokens=max_tokens)
+
+        fallback_ready = bool(settings.llm_fallback_base_url and settings.llm_fallback_api_key)
+        if fallback_ready and not primary_available():
+            self._fallback_reason = "primary cooldown after quota error"
             text, tokens_in, tokens_out = self._retry(
-                lambda msgs: _openai_complete(settings.llm_base_url, settings.llm_api_key, model, msgs),
-                messages,
-            )
-            return text, tokens_in, tokens_out, "primary"
-        except Exception:
-            if not (settings.llm_fallback_base_url and settings.llm_fallback_api_key):
-                raise
-            text, tokens_in, tokens_out = self._retry(
-                lambda msgs: _openai_complete(
-                    settings.llm_fallback_base_url,
-                    settings.llm_fallback_api_key,
-                    settings.llm_fallback_model,
-                    msgs,
-                ),
+                lambda msgs: call(settings.llm_fallback_base_url, settings.llm_fallback_api_key, settings.llm_fallback_model),
                 messages,
             )
             return text, tokens_in, tokens_out, "fallback"
+        try:
+            text, tokens_in, tokens_out = self._retry(
+                lambda msgs: call(settings.llm_base_url, settings.llm_api_key, model),
+                messages,
+                raise_quota=fallback_ready,
+            )
+            return text, tokens_in, tokens_out, "primary"
+        except Exception as exc:
+            if not (fallback_ready and _is_quota_error(exc)):
+                raise
+            note_primary_cooldown(_cooldown_seconds(exc))
+            self._fallback_reason = scrub(str(exc))[:240]
+            text, tokens_in, tokens_out = self._retry(
+                lambda msgs: call(settings.llm_fallback_base_url, settings.llm_fallback_api_key, settings.llm_fallback_model),
+                messages,
+            )
+            return text, tokens_in, tokens_out, "fallback"
+
+
+
+MAX_TOKENS = {
+    "extract_facts": 350,
+    "phrase_question": 180,
+    "classify": 400,
+    "check_contradiction": 220,
+    "tool_step": 800,
+}
+_primary_down_until = 0.0
+
+
+def _max_tokens(purpose: str) -> int:
+    return MAX_TOKENS.get(purpose, 700)
+
+
+def primary_available() -> bool:
+    return time.time() >= _primary_down_until
+
+
+def note_primary_cooldown(seconds: float) -> None:
+    global _primary_down_until
+    _primary_down_until = max(_primary_down_until, time.time() + max(1.0, seconds))
+
+
+def _is_quota_error(exc: Exception) -> bool:
+    status = getattr(exc, "status_code", None)
+    text = scrub(str(exc)).lower()
+    if status == 429:
+        return True
+    return "rate_limit" in text or "tokens per day" in text or "quota" in text
+
+
+def _cooldown_seconds(exc: Exception) -> int:
+    text = scrub(str(exc))
+    minutes = re.search(r"try again in (\d+)m", text)
+    seconds = re.search(r"try again in (?:\d+m)?(\d+(?:\.\d+)?)s", text)
+    total = 0
+    if minutes:
+        total += int(minutes.group(1)) * 60
+    if seconds:
+        total += int(float(seconds.group(1)))
+    return total + 5 if total else 900
 
 
 FAST_PURPOSES = {"extract_facts", "phrase_question", "classify", "check_contradiction"}
@@ -188,26 +246,28 @@ def _recover_tool_generation(exc: Exception) -> str | None:
     return None
 
 
-def _openai_complete(base_url: str, api_key: str, model: str, messages: list[dict]) -> tuple[str, int, int]:
+def _openai_complete(base_url: str, api_key: str, model: str, messages: list[dict], max_tokens: int = 700) -> tuple[str, int, int]:
     from openai import OpenAI
 
     client = OpenAI(base_url=base_url, api_key=api_key or "missing", timeout=90)
     try:
-        response = client.chat.completions.create(
-            model=model,
-            temperature=0.1,
-            messages=messages,
-            max_tokens=900,
-            response_format={"type": "json_object"},
-            extra_body={"reasoning_effort": "low"},
-        )
+        kwargs = {
+            "model": model,
+            "temperature": 0.1,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "response_format": {"type": "json_object"},
+        }
+        if "groq.com" in (base_url or ""):
+            kwargs["extra_body"] = {"reasoning_effort": "low"}
+        response = client.chat.completions.create(**kwargs)
     except Exception as exc:
         recovered = _recover_tool_generation(exc)
         if recovered is not None:
             return recovered, max(1, len(json.dumps(messages)) // 4), max(1, len(recovered) // 4)
         if "response_format" not in scrub(str(exc)).lower() and "json" not in scrub(str(exc)).lower():
             raise
-        response = client.chat.completions.create(model=model, temperature=0.1, messages=messages, max_tokens=900)
+        response = client.chat.completions.create(model=model, temperature=0.1, messages=messages, max_tokens=max_tokens)
     message = response.choices[0].message
     text = message.content or ""
     if not text:

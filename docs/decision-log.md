@@ -108,3 +108,16 @@ Rejected for this key. Groq returns 404 `model_not_found`. Listing `/models` sho
 Chosen: `openai/gpt-oss-20b` as both `LLM_MODEL` and `LLM_FAST_MODEL`. `gpt-oss-120b` answered a short JSON call but did not return a full tool prompt within 75 seconds, so it is not the default. Intake calls use the fast model even if `LLM_MODEL` is later pointed at 120b. JSON mode stays on. When Groq rejects a native tool call with `tool_use_failed`, `failed_generation` is accepted as the tool JSON. Daily token quota on the free tier (200k) is a real limit and stopped a complete live eval pass.
 
 Live verification used Groq `openai/gpt-oss-20b`. The dashboard complaint was classified as a bug, reproduced as 2800 versus 1650, and a first patch failed the spec test because reversed rows were still included. A passing patch was not finished before the token cap. Mock tests still pass, and `python -m evals.run --live` is implemented for a later run when the quota resets.
+
+
+## 12. Whole-function patches, a smaller prompt, and a quota fallback
+
+Considered keeping exact `old_snippet` / `new_snippet` matching because the mock scenarios already used it.
+
+Rejected after the live dashboard run. The model rewrote a nearby line, the unique-substring match failed, and the investigation spent tokens on a patch that could not be applied. Exact source copies are brittle once the model paraphrases whitespace.
+
+Chosen: the model returns `relative_path`, `function_name`, and the full new function. `ast` finds the function's line range, including decorators, and the unified diff is still what the PR record stores. A file under 150 lines can be replaced wholesale via `new_source`. Each `run_tests` reapplies that function onto a fresh copy of the original sandbox file.
+
+The same live dashboard case (`case_9386c7ac8694`) spent 117,912 input tokens and 7,865 output tokens across 46 calls. Classify alone was 22 calls and 55,017 input tokens because every tool reclassified. Chosen cuts. The same scenario on the mock path afterwards is 19 calls, 23,791 input tokens, and 1,442 output tokens (classify 7/7,204, tool steps 9/14,777). Other mock cases: scenario 2 is 14,731 in, scenario 3 is 20,721 in, scenario 4 is 11,082 in, scenario 5 is 22,626 in. Cuts: compact facts, last four user texts, last four tool outputs capped around 900 characters, shorter retrieval excerpts, a 4,500 character observation cap, per-purpose `max_tokens`, and reclassification only after evidence tools (`reproduce_issue`, `read_code`, `read_logs`, `read_config`, `search_knowledge`, `query_sandbox_db`, `run_tests`).
+
+On HTTP 429 or a daily-token quota error the client switches to `LLM_FALLBACK_*` for the rest of the process cooldown (parsed from "try again in", otherwise 15 minutes) and writes `fallback_reason` on the audit row. Gemini is called through its OpenAI-compatible base URL without Groq's `reasoning_effort` field, still asking for a JSON object, and dropping JSON mode if that endpoint rejects it. The default fallback model is `gemini-2.5-flash`.

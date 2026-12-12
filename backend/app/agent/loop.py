@@ -308,7 +308,7 @@ def _llm_json(session, case, purpose: str, observation: dict) -> dict:
         kind="llm_call",
         tool_name=purpose,
         input_obj={"messages": messages, "cost_basis": "projected_llama-3.3-70b-versatile"},
-        output_obj={"text": result.text, "provider": result.provider, "model": result.model},
+        output_obj={"text": result.text, "provider": result.provider, "model": result.model, "fallback_reason": result.fallback_reason},
         tokens_in=result.tokens_in,
         tokens_out=result.tokens_out,
         latency_ms=result.latency_ms,
