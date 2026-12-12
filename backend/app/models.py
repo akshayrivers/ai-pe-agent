@@ -242,3 +242,12 @@ class AuditEvent(SQLModel, table=True):
     latency_ms: int = 0
     cost_usd: float = 0.0
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class FaultControl(SQLModel, table=True):
+    __tablename__ = "fault_controls"
+    id: str = Field(primary_key=True)
+    mode: str = "off"
+    tool_name: str = ""
+    remaining: int = 0
+    updated_at: datetime = Field(default_factory=utcnow)

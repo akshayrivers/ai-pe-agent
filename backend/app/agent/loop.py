@@ -327,35 +327,43 @@ def _tool_loop(session, case, user) -> None:
 
 
 def _llm_json(session, case, purpose: str, observation: dict) -> dict:
+    from app.faults import bind_case, reset_case
+    from app.llm import EvalBudgetExceeded, scrub
+
     messages = build_messages(purpose, observation)
+    token = bind_case(case.id)
     try:
-        result = get_llm().complete(purpose=purpose, messages=messages, observation=observation)
-    except Exception as exc:
-        from app.llm import scrub
+        try:
+            result = get_llm().complete(purpose=purpose, messages=messages, observation=observation)
+        except EvalBudgetExceeded:
+            raise
+        except Exception as exc:
+            record(
+                session,
+                case_id=case.id,
+                kind="error",
+                tool_name=purpose,
+                output_obj={"ok": False, "output": scrub(str(exc))[:500]},
+            )
+            return {"_provider_error": True}
         record(
             session,
             case_id=case.id,
-            kind="error",
+            kind="llm_call",
             tool_name=purpose,
-            output_obj={"ok": False, "output": scrub(str(exc))[:500]},
+            input_obj={"messages": messages, "cost_basis": "projected_llama-3.3-70b-versatile"},
+            output_obj={"text": result.text, "provider": result.provider, "model": result.model, "fallback_reason": result.fallback_reason},
+            tokens_in=result.tokens_in,
+            tokens_out=result.tokens_out,
+            latency_ms=result.latency_ms,
         )
-        return {"_provider_error": True}
-    record(
-        session,
-        case_id=case.id,
-        kind="llm_call",
-        tool_name=purpose,
-        input_obj={"messages": messages, "cost_basis": "projected_llama-3.3-70b-versatile"},
-        output_obj={"text": result.text, "provider": result.provider, "model": result.model, "fallback_reason": result.fallback_reason},
-        tokens_in=result.tokens_in,
-        tokens_out=result.tokens_out,
-        latency_ms=result.latency_ms,
-    )
-    try:
-        data = parse_json(result.text)
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+        try:
+            data = parse_json(result.text)
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+    finally:
+        reset_case(token)
 
 
 def _locked_conflict(session, case, text: str, user: User) -> bool:

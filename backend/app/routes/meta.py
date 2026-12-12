@@ -6,7 +6,8 @@ from app.audit import record
 from app.db import get_engine
 from app.followups import scan
 from app.knowledge import retrieve
-from app.models import Approval, AuditEvent, Case, Notification
+from app.faults import MODES, public_fault, save_fault
+from app.models import Approval, AuditEvent, Case, FaultControl, Notification
 from app.rbac import STAFF, assert_can_read, user_from_token
 from app.serialize import dump
 from app.timeutil import utcnow
@@ -101,6 +102,44 @@ def mark_read(notification_id: str, x_user_token: str | None = Header(default=No
         session.add(row)
         session.commit()
         return dump(row)
+
+
+class FaultIn(BaseModel):
+    mode: str
+    tool_name: str = ""
+    remaining: int = 1
+
+
+@router.get("/faults")
+def get_fault(x_user_token: str | None = Header(default=None)):
+    with _open() as session:
+        user = user_from_token(session, x_user_token)
+        if user.role != "admin":
+            raise HTTPException(status_code=403, detail="forbidden")
+        return public_fault(session.get(FaultControl, "current"))
+
+
+@router.post("/faults")
+def set_fault(body: FaultIn, x_user_token: str | None = Header(default=None)):
+    with _open() as session:
+        user = user_from_token(session, x_user_token)
+        if user.role != "admin":
+            raise HTTPException(status_code=403, detail="forbidden")
+        if body.mode not in MODES:
+            raise HTTPException(status_code=400, detail="unknown fault mode")
+        if body.mode == "tool_error" and not body.tool_name.strip():
+            raise HTTPException(status_code=400, detail="tool_error needs tool_name")
+        row = save_fault(session, mode=body.mode, tool_name=body.tool_name.strip(), remaining=body.remaining)
+        record(
+            session,
+            case_id="",
+            kind="fault",
+            actor=user.id,
+            tool_name="fault_control",
+            input_obj=public_fault(row),
+            output_obj={"message": f"Fault mode set to {row.mode}."},
+        )
+        return public_fault(row)
 
 
 @router.post("/followups/tick")

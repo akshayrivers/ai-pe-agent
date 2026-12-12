@@ -338,6 +338,25 @@ def tool_run_tests(ctx, args):
         passed = proc.returncode == 0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    from app.faults import FORCED_PYTEST, force_test_failure_active
+
+    if force_test_failure_active():
+        from app.audit import record
+        from app.notify import add_message
+
+        passed = False
+        output = (output or "") + FORCED_PYTEST
+        message = "Injected fault: run_tests is reporting failure after the suite ran."
+        record(
+            ctx.session,
+            case_id=ctx.case.id,
+            kind="fault",
+            actor="fault",
+            tool_name="run_tests",
+            input_obj={"mode": "force_test_failure"},
+            output_obj={"message": message},
+        )
+        add_message(ctx.session, ctx.case, "system", message)
     patch.test_output = output[-8000:]
     patch.test_passed = passed
     patch.status = "tests_passed" if passed else "tests_failed"
@@ -457,7 +476,9 @@ def tool_draft_prd(ctx, args):
     ).first()
     if ctx.case.status == "classified" and clf and clf.type in {"feature", "enhancement"}:
         transition(ctx.case, "drafting_prd")
-    content = _normalize_fields(args.get("fields") or {})
+    content, reject = _prd_content(ctx, args.get("fields") or {})
+    if reject:
+        return ToolResult(output=reject, ok=False)
     decisions = _normalize_decisions(args.get("decisions") or [])
     content["decisions"] = decisions
     prd = Prd(id=new_id("prd"), case_id=ctx.case.id, title=str(args.get("title") or "Untitled PRD"), current_version=1)
@@ -492,7 +513,9 @@ def tool_update_prd(ctx, args):
     if prd is None:
         return ToolResult(output="prd not found", ok=False)
     version = prd.current_version + 1
-    content = _normalize_fields(args.get("fields") or {})
+    content, reject = _prd_content(ctx, args.get("fields") or {})
+    if reject:
+        return ToolResult(output=reject, ok=False)
     decisions = _normalize_decisions(args.get("decisions") or [])
     content["decisions"] = decisions
     prd.current_version = version
@@ -622,6 +645,58 @@ def _safe_sandbox_path(relative: str) -> Path:
     if not path.is_file():
         raise ValueError("file not found")
     return path
+
+
+def _prd_content(ctx, fields) -> tuple[dict, str | None]:
+    from app.audit import record
+
+    content = _normalize_fields(fields or {})
+    missing = [name for name in PRD_FIELDS if name != "open_questions" and not content[name]["value"].strip()]
+    pending = _prd_retry_pending(ctx)
+    if missing and not pending:
+        listed = ", ".join(missing)
+        message = (
+            "Missing PRD fields: " + listed + ". "
+            "Fill them on the next draft. If they stay empty, each one is recorded as an open question."
+        )
+        record(
+            ctx.session,
+            case_id=ctx.case.id,
+            kind="prd_fields",
+            tool_name="draft_prd",
+            output_obj={"awaiting_retry": True, "missing": missing, "message": message},
+        )
+        return content, message
+    if missing:
+        listed = ", ".join(missing)
+        for name in missing:
+            content[name] = {"value": f"open question: {name} was not stated", "tag": "assumption"}
+        previous = content["open_questions"]["value"].strip()
+        note = "Open questions not stated by the requester: " + listed
+        content["open_questions"] = {"value": (previous + "\n" + note).strip() if previous else note, "tag": "assumption"}
+        record(
+            ctx.session,
+            case_id=ctx.case.id,
+            kind="prd_fields",
+            tool_name="draft_prd",
+            output_obj={"awaiting_retry": False, "missing": missing, "message": note},
+        )
+    return content, None
+
+
+def _prd_retry_pending(ctx) -> bool:
+    from app.models import AuditEvent
+
+    rows = ctx.session.exec(
+        select(AuditEvent).where(AuditEvent.case_id == ctx.case.id, AuditEvent.kind == "prd_fields")
+    ).all()
+    if not rows:
+        return False
+    try:
+        payload = json.loads(rows[-1].output_json or "{}")
+    except json.JSONDecodeError:
+        return False
+    return bool(payload.get("awaiting_retry"))
 
 
 def _normalize_fields(fields: dict) -> dict:

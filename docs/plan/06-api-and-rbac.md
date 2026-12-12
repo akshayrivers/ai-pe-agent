@@ -116,6 +116,14 @@ Auth. `pm`, `engineer`, `admin`.
 
 `cost_usd` is the sum of projected costs.
 
+### GET /api/faults and POST /api/faults
+
+Auth. `admin` only. The body is `{"mode", "tool_name", "remaining"}`.
+
+`mode` is `off`, `force_test_failure`, `llm_malformed`, `tool_error`, or `provider_down`. `tool_error` requires `tool_name`. `llm_malformed` corrupts the next `remaining` model responses, then turns itself off. `force_test_failure` makes `run_tests` report failure after pytest runs. `provider_down` skips the primary provider and uses the fallback.
+
+Each fired fault is an audit row with `kind=fault` and a system message on the case. Setting the control also writes an audit row with an empty `case_id`.
+
 ### POST /api/cases/{id}/feedback
 
 Body `{"rating": int, "comment": str, "correction": str}`. If `correction` is non-empty, create a correction knowledge item and an auto eval file as in doc 12.

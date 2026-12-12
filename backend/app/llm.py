@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -43,6 +44,29 @@ def parse_json(text: str) -> dict:
     return data
 
 
+JSON_PURPOSES = {"extract_facts", "phrase_question", "classify", "check_contradiction", "tool_step"}
+_eval_calls = 0
+
+
+class EvalBudgetExceeded(RuntimeError):
+    pass
+
+
+def reset_eval_calls() -> None:
+    global _eval_calls
+    _eval_calls = 0
+
+
+def note_eval_call() -> None:
+    raw = os.environ.get("EVAL_MAX_CALLS") or ""
+    if not raw or raw == "0":
+        return
+    global _eval_calls
+    _eval_calls += 1
+    if _eval_calls > int(raw):
+        raise EvalBudgetExceeded(f"eval call budget {raw} reached")
+
+
 class LLMClient:
     def __init__(self, primary=None, fallback=None, sleeper=None):
         self.primary = primary
@@ -50,20 +74,12 @@ class LLMClient:
         self.sleeper = sleeper or time.sleep
 
     def complete(self, *, purpose: str, messages: list[dict], observation: dict) -> LLMResult:
+        self._pace()
         started = time.perf_counter()
-        if self.primary is not None:
-            text, tokens_in, tokens_out, provider = self._from_transport(messages)
-            model = "transport"
-        elif get_settings().llm_mode != "live":
-            from app.agent.mock_policy import MockLLM
-
-            result = MockLLM().complete(purpose=purpose, messages=messages, observation=observation)
-            return result
-        else:
-            model = _model_for(purpose)
-            text, tokens_in, tokens_out, provider = self._live(messages, model, _max_tokens(purpose))
-            model = getattr(self, "_active_model", model)
-        if purpose in {"extract_facts", "phrase_question", "classify", "check_contradiction", "tool_step"}:
+        text, tokens_in, tokens_out, provider, model = self._produce(purpose, messages, observation)
+        if self._corrupt_if_faulted():
+            text = "INJECTED MALFORMED {not json"
+        if purpose in JSON_PURPOSES:
             try:
                 parse_json(text)
             except Exception as exc:
@@ -75,15 +91,75 @@ class LLMClient:
                         + scrub(str(exc))[:300],
                     },
                 ]
-                if self.primary is not None:
-                    text, tin2, tout2, provider = self._from_transport(repair)
-                else:
-                    text, tin2, tout2, provider = self._live(repair, model, _max_tokens(purpose))
-                    model = getattr(self, "_active_model", model)
+                text, tin2, tout2, provider, model = self._produce(purpose, repair, observation)
                 tokens_in += tin2
                 tokens_out += tout2
         latency_ms = int((time.perf_counter() - started) * 1000)
         return LLMResult(text, tokens_in, tokens_out, latency_ms, model, provider, getattr(self, "_fallback_reason", ""))
+
+    def _pace(self) -> None:
+        raw = os.environ.get("EVAL_PACE_SECONDS") or ""
+        if not raw or get_settings().llm_mode != "live":
+            return
+        try:
+            seconds = float(raw)
+        except ValueError:
+            return
+        if seconds > 0:
+            self.sleeper(seconds)
+
+    def _corrupt_if_faulted(self) -> bool:
+        from app.faults import consume_llm_malformed, record_fault
+
+        if not consume_llm_malformed():
+            return False
+        record_fault(
+            "Injected fault: the model response was malformed so JSON repair can run.",
+            {"mode": "llm_malformed"},
+        )
+        return True
+
+    def _produce(self, purpose: str, messages: list[dict], observation: dict) -> tuple[str, int, int, str, str]:
+        from app.faults import provider_down_active, record_fault
+
+        note_eval_call()
+        if provider_down_active():
+            record_fault(
+                "Injected fault: the primary provider is down, so this call uses the fallback.",
+                {"mode": "provider_down"},
+            )
+            self._fallback_reason = "injected provider_down"
+            if self.fallback is not None or self.primary is not None:
+                if self.fallback is None:
+                    raise RuntimeError("injected provider_down")
+                text, tokens_in, tokens_out = self._retry(self.fallback, messages)
+                return text, tokens_in, tokens_out, "fallback", "transport"
+            settings = get_settings()
+            if settings.llm_mode != "live" or not (settings.llm_fallback_base_url and settings.llm_fallback_api_key):
+                raise RuntimeError("injected provider_down")
+            self._active_model = settings.llm_fallback_model
+            text, tokens_in, tokens_out = self._retry(
+                lambda msgs: _openai_complete(
+                    settings.llm_fallback_base_url,
+                    settings.llm_fallback_api_key,
+                    settings.llm_fallback_model,
+                    msgs,
+                    max_tokens=_max_tokens(purpose),
+                ),
+                messages,
+            )
+            return text, tokens_in, tokens_out, "fallback", settings.llm_fallback_model
+        if self.primary is not None:
+            text, tokens_in, tokens_out, provider = self._from_transport(messages)
+            return text, tokens_in, tokens_out, provider, "transport"
+        if get_settings().llm_mode != "live":
+            from app.agent.mock_policy import MockLLM
+
+            result = MockLLM().complete(purpose=purpose, messages=messages, observation=observation)
+            return result.text, result.tokens_in, result.tokens_out, result.provider, result.model
+        model = _model_for(purpose)
+        text, tokens_in, tokens_out, provider = self._live(messages, model, _max_tokens(purpose))
+        return text, tokens_in, tokens_out, provider, getattr(self, "_active_model", model)
 
     def _from_transport(self, messages: list[dict]) -> tuple[str, int, int, str]:
         try:
