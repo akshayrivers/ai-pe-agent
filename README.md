@@ -64,6 +64,24 @@ docker stop ai-pe-agent-smoke
 ```
 
 
+## Demo preview
+
+A recorded live walkthrough of the five scenarios, fault injection, audit tokens, and a human override is in [`docs/demo/`](docs/demo/). Video is about 7 minutes:
+
+https://github.com/akshayrivers/ai-pe-agent/blob/main/docs/demo/casework-demo.mp4
+
+<video src="docs/demo/casework-demo.mp4" controls width="720"></video>
+
+| Dashboard bug | Patch approval | Feature PRD |
+| --- | --- | --- |
+| ![gathering](docs/demo/screenshots/01-scenario1-gathering.png) | ![patch approval](docs/demo/screenshots/03-scenario1-patch-approval.png) | ![PRD](docs/demo/screenshots/07-scenario2-prd-fields.png) |
+
+| Decision locked | Fault escalation | Human override |
+| --- | --- | --- |
+| ![locked decision](docs/demo/screenshots/14-scenario4-decision-locked.png) | ![DST escalation](docs/demo/screenshots/17-scenario5-fault-escalation.png) | ![override](docs/demo/screenshots/19-human-override.png) |
+
+Full screenshot list, recording notes, and live-run deviations are in [`docs/demo/README.md`](docs/demo/README.md).
+
 ## Demo runbook
 
 Start with `LLM_MODE=mock` if the free quotas are spent. Build the UI once (`npm ci && npm run build` in `frontend/`), then:
@@ -152,6 +170,7 @@ Groq's free tier resets daily per model (the cap that stopped `openai/gpt-oss-20
 
 ## Where to read next
 
+- `docs/demo/` for the recorded walkthrough (video and screenshots)
 - `docs/architecture.md` for the loop, intake, and guards
 - `docs/decision-log.md` for what was rejected
 - `docs/known-limitations.md` for what this build does not do
