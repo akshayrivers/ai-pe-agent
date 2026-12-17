@@ -29,17 +29,22 @@
   box-sizing: border-box;
 }
 
+html,
+body,
+#root {
+  height: 100%;
+}
+
 body {
   margin: 0;
-  min-height: 100vh;
+  overflow: hidden;
   color: var(--ink);
-  font-size: 15px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 1.45;
   background:
     radial-gradient(1200px 480px at 8% -10%, rgba(11, 110, 106, 0.12), transparent 55%),
     radial-gradient(900px 420px at 100% 0%, rgba(47, 91, 168, 0.08), transparent 50%),
     linear-gradient(180deg, var(--bg) 0%, var(--bg-deep) 100%);
-  background-attachment: fixed;
 }
 
 button,
@@ -75,34 +80,51 @@ code {
 }
 
 .app {
-  min-height: 100vh;
+  height: 100%;
+  max-height: 100vh;
+  max-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.app > .page,
+.app > .cases {
+  flex: 1;
+  min-height: 0;
+}
+
+.app > .page {
+  overflow: auto;
 }
 
 .topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 14px 22px;
-  background: rgba(255, 255, 255, 0.86);
+  gap: 12px;
+  padding: 8px 16px;
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
-  flex-wrap: wrap;
-  position: sticky;
-  top: 0;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
   z-index: 20;
 }
 
 .brand {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
 }
 
 .wordmark {
   margin: 0;
   font-family: var(--display);
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.03em;
   color: var(--ink);
@@ -113,16 +135,17 @@ code {
   font-size: 12px;
   color: var(--muted);
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .who {
-  margin: 4px 0 0;
+  margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .role {
@@ -213,11 +236,13 @@ code {
 
 .views {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 22px;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding: 6px 16px;
   border-bottom: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.55);
+  flex-shrink: 0;
+  overflow-x: auto;
 }
 
 .view-btn {
@@ -239,14 +264,15 @@ code {
 
 .banner {
   margin: 0;
-  padding: 10px 22px;
+  padding: 6px 16px;
   background: var(--bad-soft);
   color: var(--bad);
   display: flex;
   justify-content: space-between;
   gap: 12px;
   align-items: center;
-  font-size: 14px;
+  font-size: 13px;
+  flex-shrink: 0;
 }
 
 .text-btn {
@@ -278,9 +304,10 @@ code {
 
 .cases {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 380px;
-  height: calc(100vh - 118px);
-  min-height: 520px;
+  grid-template-columns: 260px minmax(0, 1fr) 340px;
+  height: auto;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .case-list,
@@ -288,6 +315,8 @@ code {
 .inspector {
   min-height: 0;
   min-width: 0;
+  height: 100%;
+  overflow: hidden;
 }
 
 .case-list {
@@ -298,8 +327,9 @@ code {
 }
 
 .list-head {
-  padding: 14px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
 }
 
 .list-head .primary {
@@ -314,13 +344,13 @@ code {
 .case-item {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   width: 100%;
   text-align: left;
   border: 0;
   border-bottom: 1px solid var(--line);
   background: transparent;
-  padding: 14px;
+  padding: 10px 12px;
 }
 
 .case-item:hover {
@@ -349,13 +379,14 @@ code {
 
 .prompts {
   border-top: 1px solid var(--line);
-  padding: 12px 14px 14px;
+  padding: 8px 10px 10px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 38%;
+  gap: 4px;
+  max-height: 28%;
   overflow: auto;
   background: #f8fafc;
+  flex-shrink: 0;
 }
 
 .prompts h2,
@@ -386,6 +417,7 @@ code {
   display: flex;
   flex-direction: column;
   background: transparent;
+  min-height: 0;
 }
 
 .thread-head {
@@ -393,9 +425,10 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 18px;
+  padding: 8px 14px;
   border-bottom: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.92);
+  flex-shrink: 0;
 }
 
 .thread-head h2 {
@@ -403,17 +436,22 @@ code {
   letter-spacing: -0.02em;
   color: var(--ink);
   font-family: var(--display);
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 600;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .messages {
   flex: 1;
+  min-height: 0;
   overflow: auto;
-  padding: 18px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .msg {
@@ -460,16 +498,34 @@ code {
 }
 
 .composer {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
-  align-items: flex-end;
-  padding: 14px;
+  align-items: end;
+  padding: 10px 12px;
   border-top: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.97);
+  flex-shrink: 0;
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
 }
 
 .composer .field {
-  flex: 1;
+  min-width: 0;
+}
+
+.composer .field textarea {
+  resize: vertical;
+  max-height: 140px;
+  min-height: 64px;
+}
+
+.composer > button.primary {
+  align-self: end;
+  justify-self: end;
+  min-width: 88px;
+  height: 40px;
 }
 
 .field {
@@ -520,10 +576,11 @@ code {
   overflow: auto;
   background: rgba(248, 250, 252, 0.95);
   border-left: 1px solid var(--line);
+  min-height: 0;
 }
 
 .panel {
-  padding: 16px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -731,9 +788,10 @@ code {
 
 .note {
   margin: 0;
-  padding: 10px 22px;
+  padding: 6px 16px;
   background: var(--accent-soft);
   color: var(--accent-ink);
+  flex-shrink: 0;
 }
 
 .ghost {
@@ -1002,14 +1060,25 @@ code {
 
 @media (max-width: 1100px) {
   .cases {
-    grid-template-columns: 260px minmax(0, 1fr) 320px;
+    grid-template-columns: 220px minmax(0, 1fr) 300px;
   }
 }
 
 @media (max-width: 960px) {
+  body {
+    overflow: auto;
+  }
+
+  .app {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
   .cases {
     display: block;
     height: auto;
+    overflow: visible;
   }
 
   .case-list,
@@ -1017,11 +1086,13 @@ code {
   .inspector {
     border: 0;
     border-bottom: 1px solid var(--line);
-    max-height: 80vh;
+    max-height: 70vh;
+    height: auto;
   }
 
   .thread {
-    min-height: 70vh;
+    min-height: 60vh;
+    display: flex;
   }
 
   .board {

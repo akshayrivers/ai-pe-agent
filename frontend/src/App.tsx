@@ -999,7 +999,7 @@ function CasesView({
             <span className="sr">Message</span>
             <textarea
               ref={composerRef}
-              rows={3}
+              rows={2}
               value={draft}
               disabled={busy}
               placeholder="Describe the request. Enter sends. Shift+Enter adds a line."
@@ -1013,7 +1013,7 @@ function CasesView({
             />
           </label>
           <button type="submit" className="primary" disabled={busy || !draft.trim()}>
-            {busy ? "Working" : "Send"}
+            {busy ? "…" : "Send"}
           </button>
         </form>
       </section>
@@ -1839,7 +1839,7 @@ export function App() {
       <header className="topbar">
         <div className="brand">
           <p className="wordmark">Casework</p>
-          <p className="brand-tag">Autonomous product and engineering intake</p>
+          <p className="brand-tag">Product and engineering intake</p>
           <p className="who">
             {name}
             <span className="role">{role}</span>
