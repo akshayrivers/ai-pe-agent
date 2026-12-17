@@ -966,8 +966,16 @@ function CasesView({
             <h2>New request</h2>
           )}
         </header>
+        <div className="busy-bar" data-active={busy ? "true" : "false"} aria-hidden="true" />
         <div className="messages">
           {loadingCase && !bundle ? <Empty>Loading this case.</Empty> : null}
+          {!loadingCase && !bundle && messages.length === 0 ? (
+            <div className="thread-empty">
+              <strong>Describe a request</strong>
+              Pick an example on the left, or type a bug, feature, or ops issue. Casework gathers context,
+              classifies it, and drives investigation or a PRD.
+            </div>
+          ) : null}
           {bundle && messages.length === 0 ? <Empty>This case has no messages yet.</Empty> : null}
           {messages.map((message) => (
             <article key={message.id} className={messageClass(message.author_role)}>
@@ -977,7 +985,7 @@ function CasesView({
               {message.content}
             </article>
           ))}
-          {busy ? <p className="msg msg-system">Working on this request.</p> : null}
+          {busy ? <p className="msg msg-system">Working on this request…</p> : null}
           <div ref={endRef} />
         </div>
         <form
@@ -1011,7 +1019,12 @@ function CasesView({
       </section>
 
       <aside className="inspector">
-        {!caseId && !bundle ? <Empty>Select a case to see classification, facts, and the patch.</Empty> : null}
+        {!caseId && !bundle ? (
+          <div className="thread-empty">
+            <strong>Inspector</strong>
+            Classification, facts, PRD versions, patches, and approvals appear here once a case is open.
+          </div>
+        ) : null}
         {caseId && loadingCase && !bundle ? <Empty>Loading this case.</Empty> : null}
         {bundle ? (
           <CaseInspector
@@ -1826,6 +1839,7 @@ export function App() {
       <header className="topbar">
         <div className="brand">
           <p className="wordmark">Casework</p>
+          <p className="brand-tag">Autonomous product and engineering intake</p>
           <p className="who">
             {name}
             <span className="role">{role}</span>
@@ -1869,6 +1883,7 @@ export function App() {
           </button>
         ))}
       </nav>
+      <div className="busy-bar" data-active={ticking ? "true" : "false"} aria-hidden="true" />
       {banner ? (
         <p className="banner" role="alert">
           {banner}
